@@ -526,14 +526,16 @@ defmodule ThreadMapWeb.ThreadLive do
       </section>
 
       <div class={["grid gap-4", @panel && "lg:grid-cols-[1fr_24rem]"]}>
+        <%!-- Visibility is toggled on this wrapper, not on the hook element:
+             LiveView patches only data-* attributes of a phx-update="ignore"
+             element, so a class there would never change after mount. --%>
         <div
-          id="thread-graph"
-          phx-hook="ThreadGraph"
-          phx-update="ignore"
-          data-min-weight="2"
+          id="graph-frame"
           class={["rounded-box border border-base-300", @payload == nil && "hidden"]}
         >
-          <div data-canvas class="h-[70vh] w-full"></div>
+          <div id="thread-graph" phx-hook="ThreadGraph" phx-update="ignore" data-min-weight="2">
+            <div data-canvas class="h-[70vh] w-full"></div>
+          </div>
         </div>
 
         <aside

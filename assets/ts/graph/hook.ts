@@ -18,10 +18,26 @@ interface HookContext {
 
 type GraphHook = HookContext & {
   cy?: Core;
+  resizeObserver?: ResizeObserver;
   payload?: GraphPayload;
   minWeight: number;
   render(fit: boolean): void;
 };
+
+const LIGHT = {
+  node: "#f4f4f5", border: "#71717a", text: "#18181b", accent: "#4f46e5", edge: "#52525b", background: "#ffffff",
+};
+const DARK = {
+  node: "#27272a", border: "#a1a1aa", text: "#f4f4f5", accent: "#818cf8", edge: "#a1a1aa", background: "#1d232a",
+};
+
+// The layout's theme toggle sets data-theme; "system" follows the OS.
+function isDark(): boolean {
+  const theme = document.documentElement.getAttribute("data-theme");
+  if (theme === "dark") return true;
+  if (theme === "light") return false;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+}
 
 const lineStyle: Record<string, string> = { rebuts: "solid", extends: "dashed", asks: "dotted", folded: "solid" };
 
@@ -29,8 +45,9 @@ export const ThreadGraph = {
   mounted(this: GraphHook) {
     this.minWeight = Number(this.el.dataset.minWeight ?? DEFAULT_MIN_EDGE_WEIGHT);
     const canvas = this.el.querySelector<HTMLElement>("[data-canvas]") ?? this.el;
-    const css = getComputedStyle(document.documentElement);
-    const color = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+    // Cytoscape cannot parse the theme's oklch() colours, so use explicit palettes.
+    const palette = isDark() ? DARK : LIGHT;
+    const color = (name: keyof typeof LIGHT, _fallback?: string) => palette[name];
 
     this.cy = cytoscape({
       container: canvas,
@@ -42,42 +59,51 @@ export const ThreadGraph = {
             shape: "round-rectangle",
             width: 190,
             height: 64,
-            "background-color": color("--color-base-200", "#f3f4f6"),
+            "background-color": color("node"),
             "border-width": 1,
-            "border-color": color("--color-base-content", "#374151"),
+            "border-color": color("border"),
             "border-opacity": 0.35,
             label: "data(display)",
             "text-wrap": "wrap",
             "text-max-width": "175px",
             "text-valign": "center",
             "font-size": 11,
-            color: color("--color-base-content", "#111827"),
+            color: color("text"),
           },
         },
         { selector: "node[kind = 'folded']", style: { "border-style": "dashed", "background-opacity": 0.5 } },
-        { selector: "node.match", style: { "border-width": 3, "border-color": color("--color-primary", "#2563eb"), "border-opacity": 1 } },
+        { selector: "node.match", style: { "border-width": 3, "border-color": color("accent"), "border-opacity": 1 } },
         { selector: "node:selected", style: { "border-width": 3, "border-opacity": 1 } },
         {
           selector: "edge",
           style: {
             "curve-style": "bezier",
             "target-arrow-shape": "triangle",
-            "line-color": color("--color-base-content", "#6b7280"),
-            "target-arrow-color": color("--color-base-content", "#6b7280"),
+            "line-color": color("edge"),
+            "target-arrow-color": color("edge"),
             "line-opacity": 0.55,
             width: "data(width)",
             "line-style": "data(lineStyle)" as any,
             label: "data(label)",
             "font-size": 9,
-            "text-background-color": color("--color-base-100", "#ffffff"),
+            "text-background-color": color("background"),
             "text-background-opacity": 1,
-            color: color("--color-base-content", "#374151"),
+            color: color("border"),
           },
         },
-        { selector: "edge[?twoHeaded]", style: { "source-arrow-shape": "triangle", "source-arrow-color": color("--color-base-content", "#6b7280") } },
+        { selector: "edge[?twoHeaded]", style: { "source-arrow-shape": "triangle", "source-arrow-color": color("edge") } },
         { selector: "edge[type = 'folded']", style: { "line-opacity": 0.3 } },
       ],
     });
+
+    // The canvas may be hidden (zero-sized) when the hook mounts, and Cytoscape
+    // caches its container size; re-measure and refit whenever it changes.
+    this.resizeObserver = new ResizeObserver(() => {
+      if (!this.cy || canvas.clientWidth === 0) return;
+      this.cy.resize();
+      this.cy.fit(undefined, 30);
+    });
+    this.resizeObserver.observe(canvas);
 
     this.cy.on("tap", "node", (event) => {
       const data = event.target.data();
@@ -124,6 +150,7 @@ export const ThreadGraph = {
   render(this: GraphHook, fit: boolean) {
     if (!this.cy || !this.payload) return;
     const view = buildView(this.payload, this.minWeight);
+    this.cy.resize();
     this.cy.elements().remove();
     this.cy.add(toElements(view));
     this.cy.layout({ name: "dagre", rankDir: "BT", nodeSep: 30, rankSep: 70, fit, padding: 30 } as any).run();
@@ -131,6 +158,7 @@ export const ThreadGraph = {
   },
 
   destroyed(this: GraphHook) {
+    this.resizeObserver?.disconnect();
     this.cy?.destroy();
   },
 };

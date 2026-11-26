@@ -101,6 +101,11 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     assert_push_event(view, "graph:update", %{"final" => true, "ideas" => ideas}, 1_000)
     assert length(ideas) == 3
 
+    # Regression: the graph must become visible. The toggle lives on a wrapper
+    # because LiveView never patches classes on a phx-update="ignore" element.
+    refute has_element?(view, "#graph-frame.hidden")
+    refute has_element?(view, "#thread-graph[class]")
+
     html = render(view)
     assert html =~ "Fetched 2 comments"
     assert html =~ "3 ideas"
