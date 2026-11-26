@@ -10,11 +10,11 @@ Build the deterministic core first, test-first, so every pipeline rule in the PR
 | --- | --- | --- |
 | Deterministic core | Normalizing, pruning, selection, quote marking, wave planning, union-find merges, edges, counts, folding, excerpt verification | ExUnit example tests plus StreamData property tests; no network |
 | Orchestration | The wave loop, reconciliation, cleanup, retries, concurrency caps | ExUnit with Mox fakes for every model behaviour; fakes return scripted scores and texts |
-| Adapters | HN fetch, Jev, local LLM and embedding HTTP clients | Contract tests against recorded responses (Req test adapter); one opt-in live smoke test each, tagged `:live` and excluded by default |
-| Model quality | Whether matching, proposals and summaries are right | Golden-set evaluation runs, outside the unit suite (overnight on the 2018 Mac mini) |
+| Adapters | HN fetch, Jev and embedding HTTP clients | Contract tests against recorded responses (Req test adapter); one opt-in live smoke test each, tagged `:live` and excluded by default |
+| Model quality | Whether matching, claims, labels and key points are right | Golden-set evaluation runs, outside the unit suite (overnight on the 2018 Mac mini) |
 | Browser | Graph rendering and folding display | TypeScript tests (Vitest) against fixed JSON payloads |
 
-**Build order.** Each step starts with its tests: (1) data structs, (2) HN normalizer, (3) pruning, (4) breadth-first selection, (5) quote marking, (6) wave planning, (7) per-comment matching with fakes, (8) wave reconciliation, (9) cleanup merges, (10) edges, (11) counts, (12) folding, (13) excerpt selection and verification, (14) the orchestrator with concurrency and retries, (15) LiveView progress, (16) the TypeScript graph view.
+**Build order.** Each step starts with its tests: (1) data structs, (2) HN normalizer, (3) pruning, (4) breadth-first selection, (5) quote marking, (6) wave planning, (7) per-comment matching with fakes, (8) wave reconciliation, (9) cleanup merges, (10) edges, (11) counts, (12) folding, (13) key point selection and verification, (14) the orchestrator with concurrency and retries, (15) LiveView progress, (16) the TypeScript graph view.
 
 **Determinism rule.** Every function that iterates over comments or ideas sorts by a stable key first (comment ID, then idea ID), so the same inputs and fake outputs always produce the same graph. Tests rely on this.
 
@@ -34,7 +34,7 @@ One Phoenix application, `thread_map`, with the pipeline as plain modules that k
 | `ThreadMap.Edges` | Building typed, weighted edges from reply structure |
 | `ThreadMap.Counts` | People and comment counts per idea |
 | `ThreadMap.Fold` | Leaf folding and the unconnected-ideas entry |
-| `ThreadMap.Excerpts` | Choosing excerpts from authors' own words and verifying them verbatim |
+| `ThreadMap.Excerpts` | Choosing key points from authors' own words and verifying them verbatim |
 | `ThreadMap.Pipeline` | Orchestrating the stages, concurrency caps, retries and progress events |
 | `ThreadMap.Models.*` | Behaviours (`Embedder`, `Matcher`, `Proposer`, `Summarizer`) and their HTTP adapters (`Jev`, `OpenAICompatible`) |
 | `ThreadMapWeb.ThreadLive` | URL input, Confirm step, progress, and pushing graph updates |
@@ -77,8 +77,7 @@ defmodule ThreadMap.Types.Idea do
   defstruct [
     :id,              # integer, assigned in creation order; stable within a run
     :claim,           # one-sentence claim, used as the label until cleanup
-    :label,           # 5 to 10 words, written at cleanup
-    :summary,         # nil until a reader opens the panel
+    :label,           # a member's sentence chosen by Jev at cleanup (ADR 0007)
     :embedding,       # list of floats, from the Embedder
     :created_in_wave,
     comment_ids: MapSet.new()
@@ -145,14 +144,14 @@ defmodule ThreadMap.Models.Proposer do
 end
 
 defmodule ThreadMap.Models.Summarizer do
+  # Labels only; there is no written summary (ADR 0007)
   @callback label(member_texts :: [String.t()]) :: {:ok, String.t()} | {:error, term()}
-  @callback summarize(member_texts :: [String.t()]) :: {:ok, String.t()} | {:error, term()}
 end
 ```
 
 **Fakes.** `test/test_helper.exs` defines a Mox mock per behaviour for precise single-call tests. Orchestrator tests use `ThreadMap.Fakes.Scripted`, which answers from a lookup table keyed by comment ID and claim (for example, comment `c7` against claim `"remote work hurts mentoring"` scores 0.91), so a whole thread runs deterministically. A missing table entry raises, which catches calls the test did not expect.
 
-**Adapter rules.** Adapters validate every model output against its type before returning it: a score outside 0 to 1, an empty claim, or a claim longer than 40 words (placeholder) becomes `{:error, :invalid_output}`. This is the main defense against comments that try to steer the model.
+**Adapter rules.** Adapters validate every model output against its type before returning it: a score outside 0 to 1, an empty claim, a choice outside the offered sentences, or an LLM-written claim longer than 40 words (placeholder) becomes `{:error, :invalid_output}`. This is the main defense against comments that try to steer the model.
 
 ## Ingestion, pruning, selection and quotes
 
@@ -259,7 +258,7 @@ Test cases:
 2. Rewrites every assignment that pointed at a merged-away idea.
 3. Calls `Summarizer.label` once per surviving idea with up to 30 (placeholder) member texts, chosen nearest the idea's centroid.
 4. If labeling fails, the idea keeps its claim as its label; the run does not fail.
-5. Never calls `summarize`; summaries are written on demand when a panel opens.
+5. Writes no summary; the panel's key points are chosen on demand by `Excerpts.pick`.
 
 ## Edges, counts, folding and excerpts
 
@@ -295,7 +294,7 @@ These stages are deterministic again and encode most of the product decisions ma
 ### `Excerpts.pick(idea, thread, models, max \\ 3)`
 
 1. Candidates come only from authors' `own_text`, split into sentences; quoted spans are never candidates.
-2. Picks up to 3 (placeholder) candidates nearest the idea's centroid, preferring different authors.
+2. Shortlists the 20 (placeholder) sentences nearest the idea's centroid; when the matcher can rank key points (Jev), keeps only those judged at 0.5 (placeholder) or more to make the idea's point; then picks up to 3 (placeholder), preferring different authors. These key points stand in for a written summary (ADR 0007).
 3. Keeps an excerpt only if, after whitespace normalization, it appears exactly in its comment's `own_text`; otherwise drops it.
 4. Test: a quoted line closest to the centroid is still never picked.
 5. Test: an excerpt altered by one character fails the verbatim check and is dropped.
@@ -307,7 +306,7 @@ Each analysis runs as one supervised job that streams a graph payload to the bro
 ### `Pipeline.run(url, opts)`
 
 1. Runs as a task under a `Task.Supervisor`, one per analysis, so a crash in one job never affects another.
-2. Caps concurrent calls per model with `Task.async_stream(max_concurrency: n, ordered: true)`: Jev 16, local LLM 4, embedder 8 (all placeholders, tuned during the prototype).
+2. Caps concurrent calls per model with `Task.async_stream(max_concurrency: n, ordered: true)`: Jev 16 (shared by all its roles), embedder 8 (all placeholders, tuned during the prototype).
 3. Retries a failed model call twice with backoff (250 ms, then 1 s; placeholders). A comment whose calls still fail is left out of every idea and listed in the result's `failed` count; the run continues.
 4. Broadcasts on `Phoenix.PubSub` topic `job:<id>`: `{:fetched, count}`, `{:wave_done, index, payload}`, `{:cleanup_done, payload}` and `{:failed, reason}`.
 5. Runs one job at a time on the inference machine and queues the rest, reporting queue position (see Defaults).
@@ -330,7 +329,7 @@ interface GraphPayload {
 }
 ```
 
-The detail panel loads on demand: opening a node sends `open_idea` with its ID, and the server replies with member comments (author, time, permalink), verified excerpts, and a summary streamed as it is written.
+The detail panel loads on demand: opening a node sends `open_idea` with its ID, and the server replies with member comments (author, time, permalink) and verified key points; there is no written summary (ADR 0007).
 
 **Browser cache.** The final payload is stored in `localStorage` under `threadmap:v1:<platform>:<thread id>` with its fetch time, inside `try/catch` because storage can be unavailable. A cached result skips the Confirm step and shows a refresh option.
 
@@ -368,7 +367,7 @@ c5 [dead] spam
 7. People never exceed comments for any idea or folded entry.
 8. Determinism: running the whole pipeline twice with the same scripted fakes yields byte-identical payloads.
 
-**Golden set.** Model-quality evaluation lives in `mix thread_map.eval`, outside `mix test`, and writes a report of placement accuracy, duplicate nodes and summary faithfulness per model.
+**Golden set.** Model-quality evaluation lives in `mix thread_map.eval`, outside `mix test`, and writes a report of placement accuracy, duplicate nodes and key point fit per model.
 
 ## Defaults that need confirmation
 
@@ -388,7 +387,7 @@ Writing the spec surfaced eleven cases the PRD does not decide; each default bel
 | HN reply order | Firebase `kids` order, decided (ADR 0004): Algolia's time order is not used | Time posted only |
 | Excerpts for an idea | Prefer different authors | Pure nearness to the idea's center |
 
-New numeric placeholders introduced here: shortlist and neighbor size 8, chunk size 250, up to 30 texts per label, claims capped at 40 words, concurrency caps of 16, 4 and 8, and retry delays of 250 ms and 1 s. Like the PRD's placeholders, each is a starting value for the prototype to tune.
+New numeric placeholders introduced here: shortlist and neighbor size 8, chunk size 250, up to 30 texts per label, claims capped at 40 words, concurrency caps of 16 and 8, a 0.5 key point threshold from a 20-sentence shortlist, and retry delays of 250 ms and 1 s. Like the PRD's placeholders, each is a starting value for the prototype to tune.
 
 ## Implementation notes
 
@@ -403,5 +402,5 @@ The build (repository `threadmap`, 2026-11-26) follows this spec, with these dep
 | Supports fall-through | rescore parent ideas in the shortlist | reuse the scores from the supports step | avoids asking the same question twice |
 | Concurrency caps | `Task.async_stream` per model | a semaphore per model service, shared by all jobs | caps hold across comments and jobs |
 | Payload | ideas without visibility | each idea carries `visible` | a leaf can be folded under one idea and drawn as another's only child |
-| Summaries | streamed as written | returned whole | the summarizer behaviour returns one string |
+| Claims, labels, summaries | written by a local LLM; summaries streamed | chosen verbatim by Jev; key points replace summaries | one model service, and nothing shown can misquote a commenter (ADR 0007) |
 | Queue, details | inside `Pipeline` | `ThreadMap.Jobs` and `ThreadMap.Details` | separate the queue and panel loading from the wave loop |
