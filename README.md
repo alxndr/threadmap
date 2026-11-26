@@ -18,6 +18,12 @@ mix setup   # also runs npm install in assets/
 THREADMAP_MODELS=demo mix phx.server
 ```
 
+**Try it with real Jev but no embedding server** (Jev makes every judgment; crude word-overlap embeddings only shortlist candidates; sends thread text to TypeSafe):
+
+```sh
+TYPESAFE_API_KEY=... THREADMAP_MODELS=jev mix phx.server
+```
+
 **Run with real models:**
 
 | Variable | Default | What it is |

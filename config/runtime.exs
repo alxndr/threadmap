@@ -23,6 +23,16 @@ end
 config :thread_map, ThreadMapWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+# THREADMAP_MODELS=jev: Jev for every judgment, with the demo's word-overlap
+# embeddings for shortlisting, so no embedding server is needed.
+if config_env() != :test and System.get_env("THREADMAP_MODELS") == "jev" do
+  config :thread_map, :models,
+    embedder: ThreadMap.Models.Demo,
+    matcher: ThreadMap.Models.Jev,
+    proposer: ThreadMap.Models.Jev,
+    summarizer: ThreadMap.Models.Jev
+end
+
 if config_env() != :test and System.get_env("THREADMAP_MODELS") == "demo" do
   # Offline heuristics for trying the interface; groupings are not meaningful.
   config :thread_map, :models,
