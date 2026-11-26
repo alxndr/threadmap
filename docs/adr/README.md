@@ -25,3 +25,4 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0004](0004-hacker-news-via-firebase.md) | Fetch Hacker News through the Firebase API, not Algolia | Accepted |
 | [0005](0005-model-adapters.md) | Model adapters: bundled Jev questions and schema-constrained local LLM | Accepted |
 | [0006](0006-graph-rendering.md) | Graph rendering: Cytoscape.js, a pure view model, server-rendered panels | Accepted |
+| [0007](0007-live-text-generation.md) | Live text generation: select claims with Jev, summarize with a hosted open-weight model | Proposed |

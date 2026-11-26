@@ -25,7 +25,7 @@ One Phoenix application, `thread_map`, with the pipeline as plain modules that k
 | Module | Responsibility |
 | --- | --- |
 | `ThreadMap.Types` | Structs shared by every stage (see Data model) |
-| `ThreadMap.Sources.HackerNews` | Fetch a thread from the HN Algolia items endpoint and normalize it to a `Thread` |
+| `ThreadMap.Sources.HackerNews` | Crawl a thread through the HN Firebase API (ADR 0004) and normalize it to a `Thread` |
 | `ThreadMap.Tree` | Pruning deleted and dead leaves, breadth-first selection, depth and parent lookups |
 | `ThreadMap.Quotes` | Splitting each comment into its author's own words and quoted spans |
 | `ThreadMap.Waves` | Planning waves by depth and chunking them |
@@ -158,12 +158,12 @@ end
 
 These four stages are pure functions over a `Thread`, so they get the densest tests: every rule below is one test case.
 
-### `Sources.HackerNews.normalize(algolia_json) :: Thread.t()`
+### `Sources.HackerNews.normalize(story, items) :: Thread.t()`
 
 1. Converts the nested `children` tree into `comments` and `children` maps, with `depth` 1 for top-level comments.
 2. Converts comment HTML to plain text: `<p>` becomes a paragraph break, entities are decoded (`&gt;` to `>`), `<i>` is kept as an italic marker for quote detection, links keep their URL text.
 3. Sets `permalink` to `https://news.ycombinator.com/item?id=<id>`.
-4. Marks a comment `:deleted` when both author and text are missing. How Algolia represents deleted and dead comments must be confirmed against recorded fixtures; the Firebase API has explicit `deleted` and `dead` flags as a fallback.
+4. Marks comments `:deleted` or `:dead` from Firebase's explicit `deleted` and `dead` flags, and never carries a dead comment's text into the pipeline. Confirmed against the record thread: Algolia omits both kinds, together with every reply beneath them, which is why it is not used (ADR 0004).
 5. Orders each comment's children in HN's ranked order (Firebase `kids` order); if that order is unavailable, by `created_at`.
 6. Never fails on a missing score: HN often returns `null` points.
 
@@ -353,7 +353,7 @@ c5 [dead] spam
 """)
 ```
 
-**Recorded HN threads.** A mix task, `mix thread_map.record_fixture <item_id>`, saves the Algolia response under `test/fixtures/hn/`: one small thread (about 50 comments), one of about 500, and the 9,274-comment record thread (compressed), the last used only for selection and wave-planning tests. HN comments belong to their authors, so fixtures stay in a private repository.
+**Recorded HN threads.** A mix task, `mix thread_map.record_fixture <item_id>`, saves the Firebase items under `test/fixtures/hn/`: one small thread (about 50 comments), one of about 500, and the 9,274-comment record thread (compressed), the last used only for selection and wave-planning tests. HN comments belong to their authors, so fixtures stay in a private repository.
 
 **Scripted fake tables.** Orchestrator scenarios keep their model answers in `test/fixtures/scripts/*.exs`, one table per scenario, next to the tree they script.
 
@@ -372,7 +372,7 @@ c5 [dead] spam
 
 ## Defaults that need confirmation
 
-Writing the spec surfaced eleven cases the PRD does not decide; each default below is Claude's choice, written into a test so it is easy to find and change. Two have since been decided and are marked.
+Writing the spec surfaced eleven cases the PRD does not decide; each default below is Claude's choice, written into a test so it is easy to find and change. Three have since been decided and are marked.
 
 | Case | Default in this spec | Alternative |
 | --- | --- | --- |
@@ -385,7 +385,23 @@ Writing the spec surfaced eleven cases the PRD does not decide; each default bel
 | Duplicate claims within a wave | Merge transitively (A~B and B~C make one idea) | Merge only pairs that match directly |
 | A comment whose model calls keep failing | Left out of every idea and counted as failed; the run continues | Fail the whole run |
 | Several analyses at once on one inference machine | One runs, the rest queue with a visible position | Run them interleaved, each slower |
-| HN reply order | Firebase `kids` order, falling back to time posted | Time posted only |
+| HN reply order | Firebase `kids` order, decided (ADR 0004): Algolia's time order is not used | Time posted only |
 | Excerpts for an idea | Prefer different authors | Pure nearness to the idea's center |
 
 New numeric placeholders introduced here: shortlist and neighbor size 8, chunk size 250, up to 30 texts per label, claims capped at 40 words, concurrency caps of 16, 4 and 8, and retry delays of 250 ms and 1 s. Like the PRD's placeholders, each is a starting value for the prototype to tune.
+
+## Implementation notes
+
+The build (repository `threadmap`, 2026-11-26) follows this spec, with these departures; each is recorded in code or in an ADR under `docs/adr/`.
+
+| Area | Spec | As built | Why |
+| --- | --- | --- | --- |
+| HN source | Algolia items endpoint | Firebase crawl, 32 requests at a time | Algolia drops deleted and dead comments with their replies (ADR 0004) |
+| `Comment` | `text` only | also `paragraphs`, each flagged if entirely italic | quote detection needs italics; `text` carries no markup |
+| `Matching.match` | returns `{Assignment, [claim]}` | returns a `Result` with assignment, proposal and the comment's embedding | cleanup picks label texts near each idea's centre |
+| Scoring | one `same_idea` call per pair | `same_idea_many/2` when the adapter exports it: one Jev request per comment | TypeSafe bundles questions that share state (ADR 0005) |
+| Supports fall-through | rescore parent ideas in the shortlist | reuse the scores from the supports step | avoids asking the same question twice |
+| Concurrency caps | `Task.async_stream` per model | a semaphore per model service, shared by all jobs | caps hold across comments and jobs |
+| Payload | ideas without visibility | each idea carries `visible` | a leaf can be folded under one idea and drawn as another's only child |
+| Summaries | streamed as written | returned whole | the summarizer behaviour returns one string |
+| Queue, details | inside `Pipeline` | `ThreadMap.Jobs` and `ThreadMap.Details` | separate the queue and panel loading from the wave loop |
