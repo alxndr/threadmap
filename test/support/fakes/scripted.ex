@@ -10,6 +10,8 @@ defmodule ThreadMap.Fakes.Scripted do
         default_same_idea: 0.0,
         same_claim: %{{"claim a", "claim b"} => 0.8},           # order does not matter
         default_same_claim: 0.0,
+        default_relation: :rebuts,
+        default_proposal: :first_sentence,
         proposals: %{"c7" => ["Remote work hurts mentoring."], "c9" => :no_substance},
         failures: %{"c5" => :always, "c6" => 1},                # fail every call, or the first n
         labels: %{"first member text" => "A label"}             # or :fail
@@ -72,7 +74,13 @@ defmodule ThreadMap.Fakes.Scripted do
           {:ok, probabilities}
 
         :error ->
-          raise "Scripted: no relation for comment #{context.comment_id}"
+          case Map.fetch(script, :default_relation) do
+            {:ok, label} ->
+              {:ok, Map.put(%{rebuts: 0.0, supports: 0.0, extends: 0.0, asks: 0.0}, label, 1.0)}
+
+            :error ->
+              raise "Scripted: no relation for comment #{context.comment_id}"
+          end
       end
     end
   end
@@ -123,9 +131,18 @@ defmodule ThreadMap.Fakes.Scripted do
 
     with :ok <- maybe_fail(script, context.comment_id, :propose) do
       case Map.fetch(Map.get(script, :proposals, %{}), context.comment_id) do
-        {:ok, :no_substance} -> {:ok, :no_substance}
-        {:ok, claims} when is_list(claims) -> {:ok, claims}
-        :error -> raise "Scripted: no proposal for comment #{context.comment_id}"
+        {:ok, :no_substance} ->
+          {:ok, :no_substance}
+
+        {:ok, claims} when is_list(claims) ->
+          {:ok, claims}
+
+        :error ->
+          case Map.get(script, :default_proposal) do
+            # the comment's first sentence stands in for its claim
+            :first_sentence -> {:ok, [context.own_text |> String.split(~r/(?<=[.!?])\s/) |> hd()]}
+            nil -> raise "Scripted: no proposal for comment #{context.comment_id}"
+          end
       end
     end
   end
@@ -140,7 +157,8 @@ defmodule ThreadMap.Fakes.Scripted do
         {:error, :scripted_failure}
 
       labels when is_map(labels) ->
-        {:ok, Map.get(labels, hd(member_texts), "Label: " <> hd(member_texts))}
+        {:ok,
+         Enum.find_value(member_texts, &Map.get(labels, &1)) || "Label: " <> hd(member_texts)}
 
       nil ->
         {:ok, "Label: " <> hd(member_texts)}
