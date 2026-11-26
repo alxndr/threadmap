@@ -76,7 +76,7 @@ defmodule ThreadMap.JobsTest do
     assert_receive {:failed, :not_found}
   end
 
-  test "details load members, verified excerpts and a cached summary", %{thread: thread} do
+  test "details load members and verified key points", %{thread: thread} do
     {job_id, _} = submit(thread)
     assert_receive {:cleanup_done, _}
     {:ok, _thread, graph} = wait_for_result(job_id)
@@ -93,11 +93,6 @@ defmodule ThreadMap.JobsTest do
              "It really does.",
              "Remote work hurts mentoring."
            ]
-
-    assert {:ok, "Summary of 1 comments."} = Details.summary(job_id, idea.id)
-    count = Scripted.call_count()
-    assert {:ok, "Summary of 1 comments."} = Details.summary(job_id, idea.id)
-    assert Scripted.call_count() == count
   end
 
   defp wait_for_result(job_id, attempts \\ 50) do

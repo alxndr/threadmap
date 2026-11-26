@@ -1,6 +1,6 @@
 # ThreadMap
 
-Turns a comment thread URL into an interactive graph of the distinct ideas in it: comments that make the same point are grouped into one node, and edges show how ideas rebut, extend or question each other. Every node links back to the real comments behind it.
+Turns a comment thread URL into an interactive graph of the distinct ideas in it: comments that make the same point are grouped into one node, and edges show how ideas rebut, extend or question each other. Every node links back to the real comments behind it, and every sentence shown is a commenter's own words.
 
 Design documents: the PRD (Claude doc), [`docs/threadmap-implementation-spec.md`](docs/threadmap-implementation-spec.md), and the architecture decision records in [`docs/adr/`](docs/adr/README.md).
 
@@ -22,11 +22,12 @@ THREADMAP_MODELS=demo mix phx.server
 
 | Variable | Default | What it is |
 | --- | --- | --- |
-| `TYPESAFE_API_KEY` | none | Jev, the matcher |
+| `TYPESAFE_API_KEY` | none | Jev: matching, and choosing claims, labels and key points (ADR 0007) |
 | `JEV_MODEL` | `jev-1.14.0` | pinned because the match threshold is tuned against it |
-| `LLM_BASE_URL`, `LLM_MODEL` | `http://localhost:8080`, `local` | OpenAI-compatible chat server for claims, labels, summaries |
-| `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` | `http://localhost:8081`, `local` | OpenAI-compatible embeddings server |
-| `LLM_API_KEY` | none | optional bearer token for those servers |
+| `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` | `http://localhost:8081`, `local` | OpenAI-compatible embeddings server, used only to shortlist candidates |
+| `LLM_API_KEY` | none | optional bearer token for the embeddings server |
+
+No generative LLM is used: every claim, label and key point is a commenter's own sentence, chosen by Jev.
 
 ```sh
 TYPESAFE_API_KEY=... mix phx.server
@@ -41,6 +42,7 @@ mix test                      # Elixir: unit, property, contract and LiveView te
 (cd assets && npm test)       # TypeScript view model and browser cache (Vitest)
 (cd assets && npm run typecheck)
 TYPESAFE_API_KEY=... mix test --only live   # one real call per service; spends a little credit
+TYPESAFE_API_KEY=... mix run eval/jev_probe.exs   # live probes of the Jev questions (also eval/*.exs)
 ```
 
 ## Layout
@@ -48,7 +50,7 @@ TYPESAFE_API_KEY=... mix test --only live   # one real call per service; spends 
 | Path | What lives there |
 | --- | --- |
 | `lib/thread_map/` | The pipeline, as plain modules with no Phoenix dependency |
-| `lib/thread_map/models/` | Model behaviours and adapters (Jev, OpenAI-compatible, demo) |
+| `lib/thread_map/models/` | Model behaviours and adapters (Jev, OpenAI-compatible embeddings, demo) |
 | `lib/thread_map_web/live/thread_live.ex` | The single-page flow: input, Confirm, progress, graph, detail panel |
 | `assets/ts/graph/` | Graph view model, Cytoscape hook and browser cache |
 | `test/support/` | Outline-based tree factory, StreamData generators, scripted model fakes |

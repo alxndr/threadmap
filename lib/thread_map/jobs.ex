@@ -15,7 +15,7 @@ defmodule ThreadMap.Jobs do
     * `{:failed, reason}`
 
   Finished results are kept in memory for #{div(3_600_000, 60_000)} minutes so the detail
-  panel can load members, excerpts and summaries. Nothing is written to disk
+  panel can load members and key points. Nothing is written to disk
   (ADR 0002).
   """
 
@@ -56,17 +56,6 @@ defmodule ThreadMap.Jobs do
     case :ets.lookup(@results, job_id) do
       [{^job_id, thread, graph, _finished_at}] -> {:ok, thread, graph}
       [] -> :error
-    end
-  end
-
-  @doc "Replaces a held result's graph, for example after a summary is written."
-  def update_graph(job_id, graph) do
-    case :ets.lookup(@results, job_id) do
-      [{^job_id, thread, _graph, finished_at}] ->
-        :ets.insert(@results, {job_id, thread, graph, finished_at})
-
-      [] ->
-        false
     end
   end
 

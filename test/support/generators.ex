@@ -119,6 +119,7 @@ defmodule ThreadMap.Generators do
           :plain -> %{text: text, italic: false}
           :italic -> %{text: text, italic: true}
           :quote -> %{text: "> " <> text, italic: false}
+          :quote_line -> %{text: "intro words\n> " <> text <> "\nafter words", italic: false}
         end
       end
 

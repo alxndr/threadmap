@@ -18,7 +18,8 @@ defmodule ThreadMap.Models do
           retry_delays: [non_neg_integer()]
         }
 
-  # The proposer and summarizer share one local LLM server, so they share a gate.
+  # Default gates by role; an adapter serving several roles from one service
+  # (Jev) overrides this with gate/1 so one cap covers them all.
   @gates %{
     embedder: ThreadMap.Models.Gate.Embedder,
     matcher: ThreadMap.Models.Gate.Matcher,
@@ -73,9 +74,17 @@ defmodule ThreadMap.Models do
 
     attempt(
       models.retry_delays,
-      fn -> Gate.run(@gates[role], fn -> safely(fun, adapter) end) end,
+      fn -> Gate.run(gate_for(adapter, role), fn -> safely(fun, adapter) end) end,
       role
     )
+  end
+
+  # An adapter serving several roles from one service (Jev) names its gate, so
+  # its cap covers all of them; otherwise each role uses its default gate.
+  defp gate_for(adapter, role) do
+    if is_atom(adapter) and Code.ensure_loaded?(adapter) and function_exported?(adapter, :gate, 1),
+      do: adapter.gate(role),
+      else: @gates[role]
   end
 
   defp attempt(delays, run, role) do

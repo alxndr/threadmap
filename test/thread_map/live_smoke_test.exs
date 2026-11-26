@@ -5,7 +5,7 @@ defmodule ThreadMap.LiveSmokeTest do
       TYPESAFE_API_KEY=... mix test --only live
 
   These send the sample text below to the real services and spend a little
-  API credit. The local LLM and embedding servers must be running.
+  API credit. The embedding server must be running.
   """
   use ExUnit.Case, async: false
 
@@ -18,8 +18,6 @@ defmodule ThreadMap.LiveSmokeTest do
     Application.put_env(:thread_map, Jev, api_key: System.fetch_env!("TYPESAFE_API_KEY"))
 
     Application.put_env(:thread_map, OpenAICompatible,
-      llm_base_url: System.get_env("LLM_BASE_URL", "http://localhost:8080"),
-      llm_model: System.get_env("LLM_MODEL", "local"),
       embedding_base_url: System.get_env("EMBEDDING_BASE_URL", "http://localhost:8081"),
       embedding_model: System.get_env("EMBEDDING_MODEL", "local")
     )
@@ -49,8 +47,9 @@ defmodule ThreadMap.LiveSmokeTest do
     assert same > opposite
   end
 
-  test "local LLM: proposes a claim" do
-    assert {:ok, [_ | _]} = OpenAICompatible.propose(@context)
+  test "Jev: selects a claim sentence verbatim" do
+    assert {:ok, [claim]} = Jev.propose(@context)
+    assert String.contains?(@context.own_text, claim)
   end
 
   test "embedder: embeds texts" do

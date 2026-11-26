@@ -1,10 +1,11 @@
 defmodule ThreadMap.Models.Jev do
   @moduledoc """
-  The matcher, backed by TypeSafe's Jev (`POST /v1/systemone`).
+  Matcher, proposer and labeler, backed by TypeSafe's Jev (`POST /v1/systemone`).
 
-  Jev makes the judgments (relation probabilities, same-claim probabilities);
-  the pipeline's code decides what to do with them. Questions about the same
-  comment are bundled into one request, since the state is read once.
+  Jev makes judgments and chooses among sentences commenters wrote; it never
+  writes text, so every claim, label and key point shown is verbatim (ADR 0007).
+  Code decides what to do with each answer. Questions about the same comment
+  are bundled into one request, since the state is read once.
 
   Config (`config :thread_map, ThreadMap.Models.Jev, ...`):
     * `:api_key` - from `TYPESAFE_API_KEY`
@@ -13,8 +14,18 @@ defmodule ThreadMap.Models.Jev do
   """
 
   @behaviour ThreadMap.Models.Matcher
+  @behaviour ThreadMap.Models.Proposer
+  @behaviour ThreadMap.Models.Summarizer
 
   alias ThreadMap.Models.{Context, Questions}
+  alias ThreadMap.Sentences
+
+  # Below this, a comment is read as making no claim of its own. Between this
+  # and 0.7 the answer is unsettled; such a comment still gets an idea, since
+  # dropping a real point is worse than one extra node.
+  @no_claim_below 0.3
+  # Member comments whose sentences are offered as label candidates.
+  @label_source_comments 10
 
   @base_url "https://api.typesafe.ai"
   @default_model "jev-1.14.0"
@@ -63,6 +74,105 @@ defmodule ThreadMap.Models.Jev do
       noul(answers["same"])
     end
   end
+
+  @impl ThreadMap.Models.Proposer
+  def propose(%Context{} = context) do
+    case Sentences.claim_candidates(context.own_text) do
+      [] ->
+        {:ok, :no_substance}
+
+      sentences ->
+        keys = sentence_keys(sentences)
+
+        state =
+          %{
+            "post_title" => context.title,
+            "parent_comment" => context.parent_text,
+            "comment" => context.own_text,
+            "sentences" => Map.new(Enum.zip(keys, sentences))
+          }
+          |> drop_empty()
+
+        questions = %{"makes_claim" => Questions.makes_claim()}
+
+        questions =
+          if length(sentences) > 1,
+            do: Map.put(questions, "main_claim", Questions.main_claim(keys)),
+            else: questions
+
+        with {:ok, answers} <- ask(state, questions),
+             {:ok, claim_probability} <- noul(answers["makes_claim"]),
+             {:ok, sentence} <- chosen_sentence(answers["main_claim"], keys, sentences) do
+          if claim_probability < @no_claim_below,
+            do: {:ok, :no_substance},
+            else: {:ok, [sentence]}
+        end
+    end
+  end
+
+  @impl ThreadMap.Models.Summarizer
+  def label(member_texts) do
+    sentences =
+      member_texts
+      |> Enum.take(@label_source_comments)
+      |> Enum.flat_map(&Sentences.claim_candidates/1)
+      |> Enum.uniq()
+      |> Enum.take(Sentences.max_candidates())
+
+    case sentences do
+      [] ->
+        {:error, :no_sentences}
+
+      [only] ->
+        {:ok, only}
+
+      _ ->
+        keys = sentence_keys(sentences)
+        state = %{"comments" => member_texts, "sentences" => Map.new(Enum.zip(keys, sentences))}
+
+        with {:ok, answers} <- ask(state, %{"label" => Questions.label(keys)}) do
+          chosen_sentence(answers["label"], keys, sentences)
+        end
+    end
+  end
+
+  @doc """
+  How strongly each sentence expresses the idea's point, 0.0 to 1.0, in input
+  order, from one request. Used to choose the panel's key points.
+  """
+  def rank_key_points(idea_text, sentences) do
+    sentences = Enum.take(sentences, Sentences.max_candidates())
+    keys = sentence_keys(sentences)
+    state = %{"idea" => idea_text, "sentences" => Map.new(Enum.zip(keys, sentences))}
+
+    with {:ok, answers} <- ask(state, Map.new(keys, &{&1, Questions.key_point(&1)})) do
+      Enum.reduce_while(Enum.reverse(keys), {:ok, []}, fn key, {:ok, scores} ->
+        case noul(answers[key]) do
+          {:ok, score} -> {:cont, {:ok, [score | scores]}}
+          error -> {:halt, error}
+        end
+      end)
+    end
+  end
+
+  @doc "Every Jev call shares one concurrency gate, whatever role it serves."
+  def gate(_role), do: ThreadMap.Models.Gate.Matcher
+
+  defp sentence_keys(sentences),
+    do: for({_, index} <- Enum.with_index(sentences), do: "s#{index}")
+
+  # With one sentence there is nothing to choose.
+  defp chosen_sentence(nil, [_key], [sentence]), do: {:ok, sentence}
+
+  defp chosen_sentence(%{"type" => "choice", "choice" => key}, keys, sentences)
+       when is_binary(key) do
+    case Enum.find_index(keys, &(&1 == key)) do
+      nil -> {:error, :invalid_output}
+      index -> {:ok, Enum.at(sentences, index)}
+    end
+  end
+
+  defp chosen_sentence(_answer, _keys, _sentences), do: {:error, :invalid_output}
 
   @doc false
   def reply_state(%Context{} = context) do

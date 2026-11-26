@@ -143,13 +143,8 @@ defmodule ThreadMapWeb.ThreadLive do
 
         {:noreply,
          socket
-         |> assign(
-           panel:
-             {:idea,
-              Map.merge(details, %{excerpts: :loading, summary: details.idea.summary || :loading})}
-         )
-         |> start_async(:excerpts, fn -> {idea_id, Details.excerpts(job_id, idea_id)} end)
-         |> start_async(:summary, fn -> {idea_id, Details.summary(job_id, idea_id)} end)}
+         |> assign(panel: {:idea, Map.put(details, :excerpts, :loading)})
+         |> start_async(:excerpts, fn -> {idea_id, Details.excerpts(job_id, idea_id)} end)}
 
       _ ->
         # A result from the browser cache: the server no longer holds its comments.
@@ -190,7 +185,7 @@ defmodule ThreadMapWeb.ThreadLive do
   def handle_async(:summary_lookup, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, stage: :input, error: lookup_error(:unavailable))}
 
-  def handle_async(key, {:ok, {idea_id, result}}, socket) when key in [:excerpts, :summary] do
+  def handle_async(key, {:ok, {idea_id, result}}, socket) when key in [:excerpts] do
     case socket.assigns.panel do
       {:idea, %{idea: %{id: ^idea_id}} = details} ->
         value =
@@ -347,7 +342,7 @@ defmodule ThreadMapWeb.ThreadLive do
     case socket.assigns.job_id && Jobs.result(socket.assigns.job_id) do
       {:ok, thread, graph} ->
         for idea <- graph.ideas,
-            contains?.(Idea.display_text(idea)) or contains?.(idea.summary) or
+            contains?.(Idea.display_text(idea)) or
               Enum.any?(idea.comment_ids, &contains?.(thread.comments[&1].own_text)),
             do: idea.id
 
@@ -490,7 +485,12 @@ defmodule ThreadMapWeb.ThreadLive do
         <p :if={@stage == :failed} id="job-error" class="text-error">{@error}</p>
 
         <div class="flex flex-wrap items-center gap-4 text-sm">
-          <form phx-change="search" phx-submit="search" class="flex items-center gap-2">
+          <form
+            id="search-form"
+            phx-change="search"
+            phx-submit="search"
+            class="flex items-center gap-2"
+          >
             <input
               type="search"
               name="q"
@@ -500,7 +500,7 @@ defmodule ThreadMapWeb.ThreadLive do
               phx-debounce="300"
             />
           </form>
-          <form phx-change="min_weight" class="flex items-center gap-2">
+          <form id="min-weight-form" phx-change="min_weight" class="flex items-center gap-2">
             <label for="min-weight">Hide edges under</label>
             <input
               id="min-weight"
@@ -591,21 +591,18 @@ defmodule ThreadMapWeb.ThreadLive do
         </p>
       </div>
 
-      <div>
-        <h3 class="text-sm font-semibold">Summary</h3>
-        <p :if={@details.summary == :loading} class="text-sm text-base-content/60">
-          Writing a summary from the member comments...
-        </p>
-        <p :if={@details.summary == :failed} class="text-sm text-base-content/60">
-          The summary couldn't be written right now.
-        </p>
-        <p :if={is_binary(@details.summary)} class="text-sm">{@details.summary}</p>
-      </div>
-
-      <div>
-        <h3 class="text-sm font-semibold">Representative excerpts</h3>
+      <%!-- Key points stand in for a written summary: verbatim sentences that
+           Jev judged to make this idea's point, each linked to its comment (ADR 0007). --%>
+      <div id="key-points">
+        <h3 class="text-sm font-semibold">Key points, in commenters' own words</h3>
         <p :if={@details.excerpts == :loading} class="text-sm text-base-content/60">
-          Choosing excerpts...
+          Choosing key points...
+        </p>
+        <p :if={@details.excerpts == :failed} class="text-sm text-base-content/60">
+          Key points couldn't be chosen right now.
+        </p>
+        <p :if={@details.excerpts == []} class="text-sm text-base-content/60">
+          No sentence clearly states this idea on its own; see the comments below.
         </p>
         <ul :if={is_list(@details.excerpts)} class="space-y-2">
           <li :for={excerpt <- @details.excerpts} class="text-sm border-l-2 border-base-300 pl-2">
@@ -675,7 +672,7 @@ defmodule ThreadMapWeb.ThreadLive do
         {@idea["people"]} people across {@idea["comments"]} comments
       </p>
       <p class="text-sm">
-        This copy was saved in your browser. Refresh the thread to load its comments, excerpts and summary.
+        This copy was saved in your browser. Refresh the thread to load its comments and key points.
       </p>
     </div>
     """

@@ -35,6 +35,17 @@ export interface GraphView {
   hiddenEdgeCount: number;
 }
 
+// Labels are commenters' own sentences (ADR 0007), so long ones are shortened
+// on the node; the full sentence shows in the detail panel.
+export const NODE_LABEL_MAX = 90;
+
+export function nodeLabel(label: string, max = NODE_LABEL_MAX): string {
+  if (label.length <= max) return label;
+  const cut = label.slice(0, max - 1);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 export function countLabel(people: number, comments: number): string {
   return `${people} / ${comments}`;
 }
@@ -130,7 +141,7 @@ function ideaNode(idea: IdeaPayload): NodeView {
   return {
     id: ideaNodeId(idea.id),
     kind: "idea",
-    label: idea.label,
+    label: nodeLabel(idea.label),
     countLabel: countLabel(idea.people, idea.comments),
     countTitle: countTitle(idea.people, idea.comments),
     ideaId: idea.id,

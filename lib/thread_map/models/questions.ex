@@ -1,11 +1,12 @@
 defmodule ThreadMap.Models.Questions do
   @moduledoc """
   Every question wording sent to Jev, kept in one place so it is easy to audit
-  and edit. Decisions (thresholds, what to do with each answer) live in
-  `ThreadMap.Matching` and `ThreadMap.Reconcile`, not here.
+  and edit. Decisions (thresholds, what to do with each answer) live in code
+  that reads the answers, not here.
 
-  Comment text is always sent as state, never inside a question, so a comment
-  cannot rewrite the question it is judged by.
+  Commenters' text is always sent as state, never inside a question; options
+  that stand for sentences point at them by path (`sentences.s3`), so a comment
+  cannot rewrite the question it is judged by. Probed live in `eval/`.
   """
 
   @doc "Choice: how a reply relates to the comment it answers."
@@ -61,4 +62,51 @@ defmodule ThreadMap.Models.Questions do
       }
     }
   end
+
+  @doc "Noul: does a comment state a claim of its own? (bare replies do not)"
+  def makes_claim do
+    %{
+      "type" => "noul",
+      "instructions" => "Does `comment` state a claim or argument of its own?",
+      "criteria" => %{
+        "true" => "The comment asserts something that could be agreed or disagreed with.",
+        "false" =>
+          "The comment only agrees, only disagrees, jokes, or reacts, without saying what or why."
+      }
+    }
+  end
+
+  @doc "Choice: which of the comment's sentences states its main claim?"
+  def main_claim(sentence_keys) do
+    %{
+      "type" => "choice",
+      "instructions" => "Which sentence in `sentences` states the main claim of `comment`?",
+      "criteria" => sentence_options(sentence_keys)
+    }
+  end
+
+  @doc "Choice: which sentence best states the point an idea's comments share? (the label)"
+  def label(sentence_keys) do
+    %{
+      "type" => "choice",
+      "instructions" =>
+        "Which sentence in `sentences` best states the point most of `comments` make?",
+      "criteria" => sentence_options(sentence_keys)
+    }
+  end
+
+  @doc "Noul: does one sentence express the idea's point? (key points)"
+  def key_point(sentence_key) do
+    %{
+      "type" => "noul",
+      "instructions" =>
+        "Does the sentence at `sentences.#{sentence_key}` express the point stated in `idea`, with the same position?",
+      "criteria" => %{
+        "true" => "It makes the idea's point, or gives a reason or example for it.",
+        "false" => "It takes the opposite side, makes a different point, or is off topic."
+      }
+    }
+  end
+
+  defp sentence_options(keys), do: Map.new(keys, &{&1, "The sentence at `sentences.#{&1}`"})
 end

@@ -111,4 +111,107 @@ defmodule ThreadMap.Models.JevTest do
 
     assert {:error, {:http_status, 422, _}} = Jev.same_claim("x", "y")
   end
+
+  describe "verbatim selection (ADR 0007)" do
+    test "propose returns the chosen sentence verbatim, with sentences in state" do
+      test_pid = self()
+
+      stub(fn body ->
+        send(test_pid, {:body, body})
+
+        %{
+          "makes_claim" => %{"type" => "noul", "noul" => 0.95},
+          "main_claim" => %{
+            "type" => "choice",
+            "choice" => "s1",
+            "confidence" => 0.9,
+            "probabilities" => %{"s0" => 0.1, "s1" => 0.9}
+          }
+        }
+      end)
+
+      context = %Context{
+        own_text:
+          "I've managed remote teams for years. Juniors stall without someone nearby to ask.",
+        title: "T"
+      }
+
+      assert {:ok, ["Juniors stall without someone nearby to ask."]} = Jev.propose(context)
+
+      assert_received {:body, body}
+      assert body["state"]["sentences"]["s1"] == "Juniors stall without someone nearby to ask."
+      # sentence text never appears in the questions themselves
+      refute JSON.encode!(body["questions"]) =~ "Juniors stall"
+    end
+
+    test "a comment judged to make no claim is :no_substance" do
+      stub(fn _ -> %{"makes_claim" => %{"type" => "noul", "noul" => 0.05}} end)
+      assert {:ok, :no_substance} = Jev.propose(%Context{own_text: "Exactly.", title: "T"})
+    end
+
+    test "an unsettled answer still proposes the comment's claim" do
+      stub(fn _ -> %{"makes_claim" => %{"type" => "noul", "noul" => 0.5}} end)
+
+      assert {:ok, ["Office rent is a rounding error next to salaries."]} =
+               Jev.propose(%Context{
+                 own_text: "Office rent is a rounding error next to salaries.",
+                 title: "T"
+               })
+    end
+
+    test "a choice outside the offered sentences is invalid output" do
+      stub(fn _ ->
+        %{
+          "makes_claim" => %{"type" => "noul", "noul" => 0.9},
+          "main_claim" => %{
+            "type" => "choice",
+            "choice" => "s9",
+            "confidence" => 1.0,
+            "probabilities" => %{}
+          }
+        }
+      end)
+
+      assert {:error, :invalid_output} =
+               Jev.propose(%Context{
+                 own_text: "First sentence has five words. Second sentence also has words.",
+                 title: "T"
+               })
+    end
+
+    test "label chooses one member sentence" do
+      stub(fn body ->
+        assert Map.has_key?(body["state"], "comments")
+
+        %{
+          "label" => %{
+            "type" => "choice",
+            "choice" => "s1",
+            "confidence" => 0.5,
+            "probabilities" => %{"s0" => 0.3, "s1" => 0.7}
+          }
+        }
+      end)
+
+      assert {:ok, "Startups can't afford downtown leases anymore."} =
+               Jev.label([
+                 "Office rent is a huge expense for us.",
+                 "Startups can't afford downtown leases anymore."
+               ])
+    end
+
+    test "rank_key_points scores each sentence in order from one request" do
+      stub(fn body ->
+        assert map_size(body["questions"]) == 3
+
+        %{
+          "s0" => %{"type" => "noul", "noul" => 0.9},
+          "s1" => %{"type" => "noul", "noul" => 0.1},
+          "s2" => %{"type" => "noul", "noul" => 0.6}
+        }
+      end)
+
+      assert {:ok, [0.9, 0.1, 0.6]} = Jev.rank_key_points("idea", ["a", "b", "c"])
+    end
+  end
 end

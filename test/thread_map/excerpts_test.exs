@@ -67,4 +67,32 @@ defmodule ThreadMap.ExcerptsTest do
   test "verification normalizes whitespace", %{thread: thread} do
     assert Excerpts.verify("Remote   juniors miss\nhallway mentoring.", thread.comments["c3"])
   end
+
+  defmodule RankingMatcher do
+    @moduledoc false
+    # Judges only sentences mentioning "hallway" or "room" to make the idea's point.
+    def rank_key_points(_idea, sentences),
+      do: {:ok, Enum.map(sentences, &if(&1 =~ ~r/hallway|room/, do: 0.9, else: 0.1))}
+  end
+
+  test "with a ranking matcher, only sentences judged to make the point are kept", %{
+    thread: thread
+  } do
+    Scripted.put(%{})
+    models = %{@models | matcher: RankingMatcher}
+
+    idea = %Idea{
+      id: 1,
+      claim: "Remote work hurts mentoring",
+      comment_ids: MapSet.new(["c1", "c2", "c3"])
+    }
+
+    {:ok, excerpts} = Excerpts.pick(idea, thread, models)
+
+    assert Enum.map(excerpts, & &1.text) |> Enum.sort() ==
+             [
+               "Mentoring needs people in the same room.",
+               "Remote juniors miss hallway mentoring."
+             ]
+  end
 end

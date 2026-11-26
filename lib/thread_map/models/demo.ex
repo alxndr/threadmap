@@ -67,12 +67,6 @@ defmodule ThreadMap.Models.Demo do
   @impl ThreadMap.Models.Summarizer
   def label([first | _]), do: {:ok, first |> String.split() |> Enum.take(9) |> Enum.join(" ")}
 
-  @impl ThreadMap.Models.Summarizer
-  def summarize(texts),
-    do:
-      {:ok,
-       "Demo mode: #{length(texts)} comments, beginning: #{hd(texts) |> String.slice(0, 200)}"}
-
   defp overlap(left, right) do
     # cosine over content words, stretched so near-duplicates clear 0.67
     min(1.0, Vectors.cosine(bag_of_words(left), bag_of_words(right)) * 1.4)

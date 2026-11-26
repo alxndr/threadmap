@@ -11,11 +11,13 @@ config :thread_map,
   generators: [timestamp_type: :utc_datetime]
 
 # Model adapters for each pipeline role (ADR 0003). Tests replace them with fakes.
+# Jev chooses claims, labels and key points from commenters' own sentences, so
+# no generative LLM is needed (ADR 0007); only embeddings use another model.
 config :thread_map, :models,
   embedder: ThreadMap.Models.OpenAICompatible,
   matcher: ThreadMap.Models.Jev,
-  proposer: ThreadMap.Models.OpenAICompatible,
-  summarizer: ThreadMap.Models.OpenAICompatible
+  proposer: ThreadMap.Models.Jev,
+  summarizer: ThreadMap.Models.Jev
 
 # Concurrent calls per model service (placeholders, tuned during the prototype)
 config :thread_map, :model_concurrency, matcher: 16, local_llm: 4, embedder: 8

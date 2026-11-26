@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GraphPayload } from "./types";
-import { breakdownLabel, buildView, countTitle } from "./view_model";
+import { breakdownLabel, buildView, countTitle, nodeLabel } from "./view_model";
 
 const zero = { rebuts: 0, extends: 0, asks: 0 };
 
@@ -99,5 +99,20 @@ describe("breakdownLabel", () => {
   it("lists every relation type present", () => {
     expect(breakdownLabel({ rebuts: 4, extends: 0, asks: 3 })).toBe("4 rebut, 3 ask");
     expect(breakdownLabel({ rebuts: 0, extends: 2, asks: 0 })).toBe("2 extend");
+  });
+});
+
+describe("nodeLabel", () => {
+  it("keeps short labels whole", () => {
+    expect(nodeLabel("Remote work hurts mentoring.")).toBe("Remote work hurts mentoring.");
+  });
+
+  it("shortens long sentences at a word boundary", () => {
+    const long = "Juniors stall without someone nearby to ask quick questions, and seniors never notice because they are heads-down all day.";
+    const short = nodeLabel(long);
+    expect(short.length).toBeLessThanOrEqual(90);
+    expect(short.endsWith("…")).toBe(true);
+    expect(long.startsWith(short.slice(0, -1))).toBe(true);
+    expect(short).not.toMatch(/ …$/);
   });
 });

@@ -72,6 +72,25 @@ defmodule ThreadMap.QuotesTest do
     assert mark(thread, "c7").own_text == ""
   end
 
+  test "a > line inside a paragraph is a quote too (HN keeps newlines within paragraphs)" do
+    comment = %Comment{
+      id: "x",
+      depth: 1,
+      paragraphs: [
+        %{
+          text: "From the README:\n> Internet: browsers can't open raw sockets\nNeat trick.",
+          italic: false
+        }
+      ]
+    }
+
+    marked = Quotes.mark(comment, nil)
+    assert marked.own_text == "From the README:\n\nNeat trick."
+
+    assert [%{text: "Internet: browsers can't open raw sockets", source: :external}] =
+             marked.quotes
+  end
+
   test "a top-level comment's quotes are all external" do
     comment = %Comment{
       id: "x",

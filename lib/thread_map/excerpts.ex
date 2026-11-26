@@ -1,17 +1,25 @@
 defmodule ThreadMap.Excerpts do
   @moduledoc """
-  Chooses representative excerpts for an idea, only from authors' own words,
-  and keeps an excerpt only if it appears verbatim in its comment.
+  Chooses an idea's key points: sentences from authors' own words (never
+  quotes) that state the idea's point, kept only if they appear verbatim in
+  their comment. They stand in for a written summary (ADR 0007).
+
+  Embeddings shortlist the sentences nearest the idea's centre; when the
+  matcher can rank key points (Jev), it keeps only sentences it judges to make
+  the idea's point, so a nearby sentence arguing the opposite is never shown.
   """
 
-  alias ThreadMap.{Models, Vectors}
+  alias ThreadMap.{Models, Sentences, Vectors}
   alias ThreadMap.Types.{Comment, Idea, Thread}
 
   # placeholders
   @default_max 3
   @min_words 3
-  # bound the embedding call for very large ideas
+  # sentences embedded for very large ideas, and shortlisted for Jev
   @max_candidates 300
+  @shortlist 20
+  # a key point must be judged more likely than not to make the idea's point
+  @key_point_threshold 0.5
 
   @type excerpt :: %{
           comment_id: String.t(),
@@ -31,35 +39,54 @@ defmodule ThreadMap.Excerpts do
       |> Enum.flat_map(&sentences/1)
       |> Enum.take(@max_candidates)
 
-    case candidates do
-      [] ->
-        {:ok, []}
+    with [_ | _] <- candidates,
+         {:ok, embeddings} <-
+           Models.call(models, :embedder, & &1.embed(Enum.map(candidates, fn c -> c.text end))),
+         shortlist = shortlist(candidates, embeddings),
+         {:ok, ranked} <- judge(Idea.display_text(idea), shortlist, models) do
+      picked =
+        ranked
+        |> prefer_different_authors(max)
+        |> Enum.filter(&verify(&1.text, thread.comments[&1.comment_id]))
 
-      _ ->
-        with {:ok, embeddings} <-
-               Models.call(
-                 models,
-                 :embedder,
-                 & &1.embed(Enum.map(candidates, fn c -> c.text end))
-               ) do
-          scored = Enum.zip(candidates, embeddings)
-          centroid = Vectors.centroid(embeddings)
+      {:ok, picked}
+    else
+      [] -> {:ok, []}
+      {:error, _} = error -> error
+    end
+  end
 
-          ranked =
-            scored
-            |> Enum.with_index()
-            |> Enum.sort_by(fn {{_candidate, embedding}, index} ->
-              {-Vectors.cosine(centroid, embedding), index}
-            end)
-            |> Enum.map(fn {{candidate, _}, _} -> candidate end)
+  defp shortlist(candidates, embeddings) do
+    centroid = Vectors.centroid(embeddings)
 
-          picked =
-            ranked
-            |> prefer_different_authors(max)
-            |> Enum.filter(&verify(&1.text, thread.comments[&1.comment_id]))
+    candidates
+    |> Enum.zip(embeddings)
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {{_candidate, embedding}, index} ->
+      {-Vectors.cosine(centroid, embedding), index}
+    end)
+    |> Enum.take(@shortlist)
+    |> Enum.map(fn {{candidate, _}, _} -> candidate end)
+  end
 
-          {:ok, picked}
-        end
+  defp judge(idea_text, shortlist, models) do
+    if Code.ensure_loaded?(models.matcher) and
+         function_exported?(models.matcher, :rank_key_points, 2) do
+      texts = Enum.map(shortlist, & &1.text)
+
+      with {:ok, scores} <- Models.call(models, :matcher, & &1.rank_key_points(idea_text, texts)) do
+        ranked =
+          shortlist
+          |> Enum.zip(scores)
+          |> Enum.with_index()
+          |> Enum.filter(fn {{_candidate, score}, _} -> score >= @key_point_threshold end)
+          |> Enum.sort_by(fn {{_candidate, score}, index} -> {-score, index} end)
+          |> Enum.map(fn {{candidate, _}, _} -> candidate end)
+
+        {:ok, ranked}
+      end
+    else
+      {:ok, shortlist}
     end
   end
 
@@ -77,8 +104,7 @@ defmodule ThreadMap.Excerpts do
 
   defp sentences(%Comment{own_text: own_text} = comment) when is_binary(own_text) do
     own_text
-    |> String.split(~r/(?<=[.!?])\s+|\n{2,}/u, trim: true)
-    |> Enum.map(&String.trim/1)
+    |> Sentences.split()
     |> Enum.filter(&(length(String.split(&1)) >= @min_words))
     |> Enum.map(
       &%{comment_id: comment.id, text: &1, author: comment.author, permalink: comment.permalink}

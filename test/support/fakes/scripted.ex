@@ -172,12 +172,6 @@ defmodule ThreadMap.Fakes.Scripted do
     end
   end
 
-  @impl ThreadMap.Models.Summarizer
-  def summarize(member_texts) do
-    count(script())
-    {:ok, "Summary of #{length(member_texts)} comments."}
-  end
-
   defp default!(script, key, description) do
     case Map.fetch(script, key) do
       {:ok, score} -> {:ok, score}

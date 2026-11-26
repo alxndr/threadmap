@@ -161,7 +161,7 @@ defmodule ThreadMap.ReconcileTest do
       assert assignments["c4"].idea_ids == [1, 2]
     end
 
-    test "labels each surviving idea from its member texts, never summarizing", context do
+    test "labels each surviving idea from its member texts", context do
       Scripted.put(%{
         default_same_claim: 0.0,
         labels: %{"first text" => "Remote hurts mentoring"}
@@ -173,7 +173,6 @@ defmodule ThreadMap.ReconcileTest do
         )
 
       assert Enum.find(ideas, &(&1.id == 1)).label == "Remote hurts mentoring"
-      assert Enum.all?(ideas, &(&1.summary == nil))
     end
 
     test "a failed label leaves the claim as the label and the run continues", context do

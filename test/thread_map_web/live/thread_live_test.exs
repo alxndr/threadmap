@@ -150,7 +150,7 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     assert html =~ "Refresh the thread to load its comments"
   end
 
-  test "opening a node shows its summary, excerpts and members", %{conn: conn} do
+  test "opening a node shows its key points and members", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/?id=100")
     ideas = run_to_completion(view)
 
@@ -158,7 +158,7 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     render_hook(view, "open_idea", %{"id" => mentoring["id"]})
     html = render_async(view)
 
-    assert html =~ "Summary of 1 comments."
+    assert html =~ "Key points, in commenters&#39; own words"
     assert html =~ "Remote work hurts mentoring."
     assert html =~ "alice"
     assert html =~ "https://news.ycombinator.com/item?id=101"

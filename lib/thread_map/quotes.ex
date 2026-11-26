@@ -15,7 +15,9 @@ defmodule ThreadMap.Quotes do
     parent_text = if parent, do: parent.text || "", else: ""
 
     {own, quotes} =
-      Enum.reduce(comment.paragraphs, {[], []}, fn paragraph, {own, quotes} ->
+      comment.paragraphs
+      |> Enum.flat_map(&quote_lines/1)
+      |> Enum.reduce({[], []}, fn paragraph, {own, quotes} ->
         case classify(paragraph, parent_text) do
           {:quote, span} -> {own, [span | quotes]}
           :own -> {[paragraph.text | own], quotes}
@@ -27,6 +29,27 @@ defmodule ThreadMap.Quotes do
       | own_text: own |> Enum.reverse() |> Enum.join("\n\n"),
         quotes: Enum.reverse(quotes)
     }
+  end
+
+  # HN keeps literal newlines inside a paragraph, so a `>` quote can be one line
+  # of a larger paragraph. Split such paragraphs into runs of quoted and
+  # unquoted lines, each treated as its own paragraph.
+  defp quote_lines(%{text: text} = paragraph) do
+    lines = String.split(text, "\n")
+
+    if length(lines) > 1 and Enum.any?(lines, &String.starts_with?(String.trim_leading(&1), ">")) do
+      lines
+      |> Enum.chunk_by(&String.starts_with?(String.trim_leading(&1), ">"))
+      |> Enum.flat_map(fn
+        [first | _] = run ->
+          if String.starts_with?(String.trim_leading(first), ">"),
+            do: Enum.map(run, &%{text: String.trim_leading(&1), italic: false}),
+            else: [%{text: run |> Enum.join("\n") |> String.trim(), italic: paragraph.italic}]
+      end)
+      |> Enum.reject(&(&1.text == ""))
+    else
+      [paragraph]
+    end
   end
 
   defp classify(%{text: ">" <> rest}, parent_text) do

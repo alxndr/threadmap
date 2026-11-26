@@ -38,7 +38,8 @@ if config_env() != :test do
     api_key: System.get_env("TYPESAFE_API_KEY"),
     model: System.get_env("JEV_MODEL", "jev-1.14.0")
 
-  # Open-weight models behind OpenAI-compatible servers, such as llama.cpp's llama-server
+  # Embeddings from an OpenAI-compatible server, such as llama.cpp's llama-server.
+  # The LLM settings matter only if OpenAICompatible is configured as proposer (ADR 0007).
   config :thread_map, ThreadMap.Models.OpenAICompatible,
     llm_base_url: System.get_env("LLM_BASE_URL", "http://localhost:8080"),
     llm_model: System.get_env("LLM_MODEL", "local"),

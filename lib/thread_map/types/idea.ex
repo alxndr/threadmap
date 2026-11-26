@@ -6,10 +6,8 @@ defmodule ThreadMap.Types.Idea do
     :id,
     # one-sentence claim, used as the label until cleanup
     :claim,
-    # 5 to 10 words, written at cleanup
+    # a member's sentence chosen at cleanup to state the shared point (ADR 0007)
     :label,
-    # nil until a reader opens the panel
-    :summary,
     # list of floats, from the Embedder (embedding of the claim)
     :embedding,
     :created_in_wave,
@@ -20,7 +18,6 @@ defmodule ThreadMap.Types.Idea do
           id: pos_integer(),
           claim: String.t(),
           label: String.t() | nil,
-          summary: String.t() | nil,
           embedding: [float()] | nil,
           created_in_wave: non_neg_integer() | nil,
           comment_ids: MapSet.t(String.t())
