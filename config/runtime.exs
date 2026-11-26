@@ -23,6 +23,15 @@ end
 config :thread_map, ThreadMapWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+if config_env() != :test and System.get_env("THREADMAP_MODELS") == "demo" do
+  # Offline heuristics for trying the interface; groupings are not meaningful.
+  config :thread_map, :models,
+    embedder: ThreadMap.Models.Demo,
+    matcher: ThreadMap.Models.Demo,
+    proposer: ThreadMap.Models.Demo,
+    summarizer: ThreadMap.Models.Demo
+end
+
 if config_env() != :test do
   # Jev (TypeSafe) as matcher; key from https://console.typesafe.ai
   config :thread_map, ThreadMap.Models.Jev,

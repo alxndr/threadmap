@@ -17,7 +17,7 @@ defmodule ThreadMapWeb.Router do
   scope "/", ThreadMapWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", ThreadLive
   end
 
   # Other scopes may use custom stacks.

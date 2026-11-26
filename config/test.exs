@@ -40,3 +40,6 @@ config :thread_map, ThreadMap.Models.OpenAICompatible,
   embedding_base_url: "http://embed.test",
   embedding_model: "test-embed",
   req_options: [plug: {Req.Test, ThreadMap.Models.OpenAICompatible}, retry: false]
+
+config :thread_map, ThreadMap.Sources.HackerNews,
+  req_options: [plug: {Req.Test, ThreadMap.Sources.HackerNews}, retry: false]

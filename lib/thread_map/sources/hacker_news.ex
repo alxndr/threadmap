@@ -101,7 +101,10 @@ defmodule ThreadMap.Sources.HackerNews do
   end
 
   defp req(opts) do
+    configured = Application.get_env(:thread_map, __MODULE__, [])
+
     Req.new(base_url: @base_url, receive_timeout: 15_000)
+    |> Req.merge(Keyword.get(configured, :req_options, []))
     |> Req.merge(Keyword.get(opts, :req_options, []))
   end
 

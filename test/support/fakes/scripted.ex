@@ -36,6 +36,13 @@ defmodule ThreadMap.Fakes.Scripted do
     :ok
   end
 
+  @doc "Lets another process (a LiveView under test, say) and its tasks use this test's script."
+  def allow(pid) do
+    [{_, script}] = :ets.lookup(@table, self())
+    :ets.insert(@table, {pid, script})
+    :ok
+  end
+
   def script do
     callers = [self() | Process.get(:"$callers", [])]
 
