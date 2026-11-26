@@ -1,6 +1,6 @@
 # 0006. Graph rendering: Cytoscape.js, a pure view model, server-rendered panels
 
-- Status: Accepted
+- Status: Accepted; its layout choice (layered dagre) is superseded by [0008](0008-force-directed-layout.md)
 - Date: 2026-11-26
 
 ## Context

@@ -3,13 +3,13 @@
 // and forwards clicks to the server.
 
 import cytoscape, { type Collection, type Core, type ElementDefinition } from "cytoscape";
-import dagre from "cytoscape-dagre";
+import fcose from "cytoscape-fcose";
 import { loadResult, saveResult } from "./cache";
-import { packBoxes } from "./pack";
+import { packAround, stretchToAspect } from "./fill";
 import type { GraphPayload } from "./types";
 import { buildView, DEFAULT_MIN_EDGE_WEIGHT, type GraphView } from "./view_model";
 
-cytoscape.use(dagre);
+cytoscape.use(fcose);
 
 interface HookContext {
   el: HTMLElement;
@@ -41,7 +41,6 @@ function isDark(): boolean {
 }
 
 const NODE_SIZE = 88;
-const GAP = 48;
 // A fitted small graph would otherwise blow up to giant circles.
 const MAX_FIT_ZOOM = 1.4;
 
@@ -164,9 +163,23 @@ export const ThreadGraph = {
     if (!this.cy || !this.payload) return;
     const view = buildView(this.payload, this.minWeight);
     this.cy.resize();
+
+    // Keep where existing circles were, so the next layout continues from there.
+    const previous = new Map(this.cy.nodes().map((node) => [node.id(), { ...node.position() }] as const));
     this.cy.elements().remove();
     this.cy.add(toElements(view));
-    layoutPacked(this.cy, canvasOf(this.el));
+
+    const incremental = previous.size > 0;
+    if (incremental) {
+      this.cy.nodes().forEach((node) => {
+        const known = previous.get(node.id());
+        const neighbour = node.neighborhood("node").filter((other) => previous.has(other.id())).first();
+        const start = known ?? (neighbour.nonempty() ? previous.get(neighbour.id()) : undefined);
+        if (start) node.position({ x: start.x + (known ? 0 : 20), y: start.y + (known ? 0 : 20) });
+      });
+    }
+
+    layoutForces(this.cy, canvasOf(this.el), incremental);
     if (fit) fitCapped(this.cy);
     this.pushEvent("graph_rendered", { hiddenEdges: view.hiddenEdgeCount });
   },
@@ -179,33 +192,57 @@ export const ThreadGraph = {
 
 const canvasOf = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-canvas]") ?? el;
 
-// Lays out each connected group of ideas on its own (layered: responses below
-// what they answer), then packs the groups into rows that fill the canvas,
-// busiest conversations first, instead of dagre's single long row.
-function layoutPacked(cy: Core, container: HTMLElement) {
+// Force-directed layout (ADR 0008), applied like a gas filling a container:
+// within each connected group, linked ideas pull together like springs and
+// every circle pushes the others away; the groups are then packed tightly,
+// largest first, toward the canvas's shape; finally spacing is stretched to
+// fill it. After the first wave, layouts start from the previous positions,
+// so the graph grows instead of reshuffling.
+function layoutForces(cy: Core, container: HTMLElement, incremental: boolean) {
+  const aspect =
+    container.clientWidth > 0 && container.clientHeight > 0 ? container.clientWidth / container.clientHeight : 16 / 9;
+
   const groups = cy
     .elements()
     .components()
-    .map((group) => ({ group, comments: sumComments(group), firstId: firstNodeId(group) }))
-    .sort((a, b) => b.comments - a.comments || a.firstId.localeCompare(b.firstId))
-    .map(({ group }) => group);
+    .sort((a, b) => b.nodes().length - a.nodes().length || firstId(a).localeCompare(firstId(b)));
 
-  const boxes = groups.map((group) => {
-    group.layout({ name: "dagre", rankDir: "BT", nodeSep: 36, rankSep: 72, fit: false, animate: false } as any).run();
-    const box = group.boundingBox({ includeLabels: false });
-    return { group, box };
+  for (const group of groups) {
+    if (group.nodes().length < 2) continue;
+    group.layout({
+      name: "fcose",
+      quality: "proof",
+      randomize: !incremental,
+      animate: false,
+      fit: false,
+      packComponents: false,
+      nodeDimensionsIncludeLabels: false,
+      nodeSeparation: NODE_SIZE,
+      idealEdgeLength: () => NODE_SIZE * 1.4,
+      nodeRepulsion: () => 9000,
+      gravity: 0.4,
+      numIter: 2500,
+    } as any).run();
+  }
+
+  const boxes = groups.map((group) => group.nodes().boundingBox({ includeLabels: false }));
+  const centres = packAround(boxes.map((box) => ({ w: box.w, h: box.h })), aspect, NODE_SIZE * 0.4);
+
+  groups.forEach((group, i) => {
+    const box = boxes[i];
+    const dx = centres[i].x - (box.x1 + box.w / 2);
+    const dy = centres[i].y - (box.y1 + box.h / 2);
+    group.nodes().positions((node) => ({ x: node.position().x + dx, y: node.position().y + dy }));
   });
 
-  const aspect = container.clientWidth > 0 && container.clientHeight > 0 ? container.clientWidth / container.clientHeight : 16 / 9;
-  const offsets = packBoxes(boxes.map(({ box }) => ({ w: box.w, h: box.h })), aspect, GAP);
-
-  boxes.forEach(({ group, box }, i) => {
-    group.nodes().positions((node) => {
-      const position = node.position();
-      return { x: position.x - box.x1 + offsets[i].x, y: position.y - box.y1 + offsets[i].y };
-    });
+  const nodes = cy.nodes();
+  const stretched = stretchToAspect(nodes.map((node) => ({ ...node.position() })), aspect);
+  nodes.forEach((node, i) => {
+    node.position(stretched[i]);
   });
 }
+
+const firstId = (group: Collection) => group.nodes().map((node) => node.id()).sort()[0] ?? "";
 
 function fitCapped(cy: Core) {
   cy.fit(undefined, 30);
@@ -215,8 +252,6 @@ function fitCapped(cy: Core) {
   }
 }
 
-const sumComments = (group: Collection) => group.nodes().reduce((sum, node) => sum + (node.data("comments") ?? 0), 0);
-const firstNodeId = (group: Collection) => group.nodes().map((node) => node.id()).sort()[0] ?? "";
 
 function toElements(view: GraphView): ElementDefinition[] {
   const nodes: ElementDefinition[] = view.nodes.map((node) => ({
