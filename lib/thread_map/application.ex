@@ -11,8 +11,13 @@ defmodule ThreadMap.Application do
       ThreadMapWeb.Telemetry,
       {DNSCluster, query: Application.get_env(:thread_map, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: ThreadMap.PubSub},
-      # Start a worker by calling: ThreadMap.Worker.start_link(arg)
-      # {ThreadMap.Worker, arg},
+      # One concurrency gate per model service, shared by every job
+      %{
+        id: ThreadMap.Models.Gates,
+        start:
+          {Supervisor, :start_link, [ThreadMap.Models.gate_children(), [strategy: :one_for_one]]},
+        type: :supervisor
+      },
       # Start to serve requests, typically the last entry
       ThreadMapWeb.Endpoint
     ]

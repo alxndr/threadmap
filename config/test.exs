@@ -20,3 +20,11 @@ config :phoenix_live_view,
 # Sort query params output of verified routes for robust url comparisons
 config :phoenix,
   sort_verified_routes_query_params: true
+
+# Every model goes through the scripted fake in tests; retries do not wait.
+config :thread_map, :models,
+  embedder: ThreadMap.Fakes.Scripted,
+  matcher: ThreadMap.Fakes.Scripted,
+  proposer: ThreadMap.Fakes.Scripted,
+  summarizer: ThreadMap.Fakes.Scripted,
+  retry_delays: [0, 0]
