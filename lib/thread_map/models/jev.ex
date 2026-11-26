@@ -87,7 +87,9 @@ defmodule ThreadMap.Models.Jev do
     end)
   end
 
-  defp ask(state, questions) do
+  @doc false
+  # Public for evaluation scripts (eval/); the pipeline uses the callbacks above.
+  def ask(state, questions) do
     config = Application.get_env(:thread_map, __MODULE__, [])
 
     body = %{

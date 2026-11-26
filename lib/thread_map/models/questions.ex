@@ -41,15 +41,23 @@ defmodule ThreadMap.Models.Questions do
     }
   end
 
-  @doc "Noul: do two claims say the same thing with the same position?"
+  @doc """
+  Noul: do two claims make the same point with the same position?
+
+  Wording chosen in eval/same_claim_variants.exs (2026-11-26): an earlier
+  version counted "one is narrower or broader" as different, which kept
+  near-paraphrases such as "Remote work hurts junior mentoring" and "Juniors
+  learn less when working remotely" apart (about 0.5). This version scored
+  5/5 on tuning cases and 7/7 on held-out cases, against 3/5 and 6/7.
+  """
   def same_claim do
     %{
       "type" => "noul",
-      "instructions" => "Do `claim_a` and `claim_b` make the same claim with the same position?",
+      "instructions" => "Do `claim_a` and `claim_b` make the same point with the same position?",
       "criteria" => %{
-        "true" => "A reader would count them as one point stated two ways.",
-        "false" =>
-          "They share a topic but take opposite sides, or one is narrower, broader or about a different aspect."
+        "true" =>
+          "A reader would count them as one point stated two ways, even if one is worded more generally.",
+        "false" => "They take opposite sides, or make different points about the same topic."
       }
     }
   end
