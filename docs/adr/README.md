@@ -1,0 +1,24 @@
+# Architecture Decision Records
+
+Each significant architectural decision gets one short, numbered Markdown file here, so the reasoning survives after the conversation that produced it.
+
+## When to write one
+
+Write an ADR when a choice is hard to reverse, affects more than one module, picks between real alternatives, or departs from the PRD or implementation spec. Small, local choices belong in code comments instead.
+
+## How
+
+1. Copy `template.md` to `NNNN-short-title.md`, using the next number.
+2. Fill in Context, Decision and Consequences. Keep it under a page.
+3. Add it to the index below in the same commit as the change it describes.
+4. Never rewrite an accepted ADR's decision. To change course, write a new ADR and mark the old one `Superseded by NNNN`.
+
+Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
+
+## Index
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-phoenix-without-a-database.md) | One Phoenix app, no server database | Accepted |
+| [0003](0003-model-calls-behind-behaviours.md) | Every model call goes behind a behaviour | Accepted |
