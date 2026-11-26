@@ -22,3 +22,4 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-phoenix-without-a-database.md) | One Phoenix app, no server database | Accepted |
 | [0003](0003-model-calls-behind-behaviours.md) | Every model call goes behind a behaviour | Accepted |
+| [0004](0004-hacker-news-via-firebase.md) | Fetch Hacker News through the Firebase API, not Algolia | Accepted |
