@@ -28,3 +28,15 @@ config :thread_map, :models,
   proposer: ThreadMap.Fakes.Scripted,
   summarizer: ThreadMap.Fakes.Scripted,
   retry_delays: [0, 0]
+
+# Adapter contract tests answer HTTP from Req.Test stubs, never the network.
+config :thread_map, ThreadMap.Models.Jev,
+  api_key: "test-key",
+  req_options: [plug: {Req.Test, ThreadMap.Models.Jev}, retry: false]
+
+config :thread_map, ThreadMap.Models.OpenAICompatible,
+  llm_base_url: "http://llm.test",
+  llm_model: "test-llm",
+  embedding_base_url: "http://embed.test",
+  embedding_model: "test-embed",
+  req_options: [plug: {Req.Test, ThreadMap.Models.OpenAICompatible}, retry: false]

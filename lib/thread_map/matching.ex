@@ -144,13 +144,27 @@ defmodule ThreadMap.Matching do
     end
   end
 
+  # Adapters may export same_idea_many/2 to score every claim for one comment in
+  # a single request (Jev bundles questions that share state). It is not a
+  # behaviour callback, so plain adapters and mocks need not define it.
+  defp score(_context, [], _models), do: {:ok, %{}}
+
   defp score(context, ideas, models) do
-    Enum.reduce_while(ideas, {:ok, %{}}, fn idea, {:ok, scores} ->
-      case Models.call(models, :matcher, & &1.same_idea(context, Idea.display_text(idea))) do
-        {:ok, score} -> {:cont, {:ok, Map.put(scores, idea.id, score)}}
-        {:error, _} = error -> {:halt, error}
+    if Code.ensure_loaded?(models.matcher) and
+         function_exported?(models.matcher, :same_idea_many, 2) do
+      claims = Enum.map(ideas, &Idea.display_text/1)
+
+      with {:ok, scores} <- Models.call(models, :matcher, & &1.same_idea_many(context, claims)) do
+        {:ok, ideas |> Enum.map(& &1.id) |> Enum.zip(scores) |> Map.new()}
       end
-    end)
+    else
+      Enum.reduce_while(ideas, {:ok, %{}}, fn idea, {:ok, scores} ->
+        case Models.call(models, :matcher, & &1.same_idea(context, Idea.display_text(idea))) do
+          {:ok, score} -> {:cont, {:ok, Map.put(scores, idea.id, score)}}
+          {:error, _} = error -> {:halt, error}
+        end
+      end)
+    end
   end
 
   defp attached(scores) do

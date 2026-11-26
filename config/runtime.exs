@@ -23,6 +23,21 @@ end
 config :thread_map, ThreadMapWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
+if config_env() != :test do
+  # Jev (TypeSafe) as matcher; key from https://console.typesafe.ai
+  config :thread_map, ThreadMap.Models.Jev,
+    api_key: System.get_env("TYPESAFE_API_KEY"),
+    model: System.get_env("JEV_MODEL", "jev-1.14.0")
+
+  # Open-weight models behind OpenAI-compatible servers, such as llama.cpp's llama-server
+  config :thread_map, ThreadMap.Models.OpenAICompatible,
+    llm_base_url: System.get_env("LLM_BASE_URL", "http://localhost:8080"),
+    llm_model: System.get_env("LLM_MODEL", "local"),
+    embedding_base_url: System.get_env("EMBEDDING_BASE_URL", "http://localhost:8081"),
+    embedding_model: System.get_env("EMBEDDING_MODEL", "local"),
+    api_key: System.get_env("LLM_API_KEY")
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :thread_map, ThreadMapWeb.Endpoint,

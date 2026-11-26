@@ -213,4 +213,22 @@ defmodule ThreadMap.MatchingTest do
     assert {:error, :timeout} =
              Matching.match(top, context(top), [], %{@models | retry_delays: [0, 0]})
   end
+
+  defmodule BundlingMatcher do
+    @moduledoc false
+    # Exports same_idea_many/2 and deliberately not a working same_idea/2.
+    def same_idea_many(_context, claims),
+      do: {:ok, Enum.map(claims, &if(&1 == "Written docs fix mentoring", do: 0.8, else: 0.1))}
+
+    def same_idea(_context, _claim), do: raise("per-claim scoring should not be used")
+  end
+
+  test "an adapter exporting same_idea_many scores the whole shortlist in one call" do
+    top = comment("c1", nil)
+    expect(ThreadMap.EmbedderMock, :embed, fn _ -> {:ok, [[1.0, 0.0, 0.0]]} end)
+
+    models = %{@models | matcher: BundlingMatcher}
+    assert {:ok, result} = Matching.match(top, context(top), [@mentoring, @docs, @cost], models)
+    assert result.assignment.idea_ids == [2]
+  end
 end
