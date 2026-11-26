@@ -2,9 +2,10 @@
 // rules live in view_model.ts; this file only maps the view onto Cytoscape
 // and forwards clicks to the server.
 
-import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
+import cytoscape, { type Collection, type Core, type ElementDefinition } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import { loadResult, saveResult } from "./cache";
+import { packBoxes } from "./pack";
 import type { GraphPayload } from "./types";
 import { buildView, DEFAULT_MIN_EDGE_WEIGHT, type GraphView } from "./view_model";
 
@@ -39,6 +40,11 @@ function isDark(): boolean {
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
 }
 
+const NODE_SIZE = 88;
+const GAP = 48;
+// A fitted small graph would otherwise blow up to giant circles.
+const MAX_FIT_ZOOM = 1.4;
+
 const lineStyle: Record<string, string> = { rebuts: "solid", extends: "dashed", asks: "dotted", folded: "solid" };
 
 export const ThreadGraph = {
@@ -59,18 +65,18 @@ export const ThreadGraph = {
             // Uniform circles holding only "people / comments" (PRD: size never
             // encodes popularity); the label shows on hover and in the popup.
             shape: "ellipse",
-            width: 64,
-            height: 64,
+            width: NODE_SIZE,
+            height: NODE_SIZE,
             "background-color": color("node"),
             "border-width": 1,
             "border-color": color("border"),
             "border-opacity": 0.35,
             label: "data(display)",
             "text-wrap": "wrap",
-            "text-max-width": "60px",
+            "text-max-width": `${NODE_SIZE - 8}px`,
             "text-valign": "center",
             "text-halign": "center",
-            "font-size": 13,
+            "font-size": 20,
             "font-weight": 600,
             color: color("text"),
           },
@@ -89,7 +95,7 @@ export const ThreadGraph = {
             width: "data(width)",
             "line-style": "data(lineStyle)" as any,
             label: "data(label)",
-            "font-size": 9,
+            "font-size": 13,
             "text-background-color": color("background"),
             "text-background-opacity": 1,
             color: color("border"),
@@ -108,7 +114,7 @@ export const ThreadGraph = {
     this.resizeObserver = new ResizeObserver(() => {
       if (!this.cy || canvas.clientWidth === 0) return;
       this.cy.resize();
-      this.cy.fit(undefined, 30);
+      fitCapped(this.cy);
     });
     this.resizeObserver.observe(canvas);
 
@@ -146,7 +152,7 @@ export const ThreadGraph = {
       });
     });
 
-    this.handleEvent("graph:reset", () => this.cy?.fit(undefined, 30));
+    this.handleEvent("graph:reset", () => this.cy && fitCapped(this.cy));
 
     this.handleEvent("cache:lookup", ({ key }: { key: string }) => {
       const cached = loadResult(key);
@@ -160,7 +166,8 @@ export const ThreadGraph = {
     this.cy.resize();
     this.cy.elements().remove();
     this.cy.add(toElements(view));
-    this.cy.layout({ name: "dagre", rankDir: "BT", nodeSep: 30, rankSep: 70, fit, padding: 30 } as any).run();
+    layoutPacked(this.cy, canvasOf(this.el));
+    if (fit) fitCapped(this.cy);
     this.pushEvent("graph_rendered", { hiddenEdges: view.hiddenEdgeCount });
   },
 
@@ -169,6 +176,47 @@ export const ThreadGraph = {
     this.cy?.destroy();
   },
 };
+
+const canvasOf = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-canvas]") ?? el;
+
+// Lays out each connected group of ideas on its own (layered: responses below
+// what they answer), then packs the groups into rows that fill the canvas,
+// busiest conversations first, instead of dagre's single long row.
+function layoutPacked(cy: Core, container: HTMLElement) {
+  const groups = cy
+    .elements()
+    .components()
+    .map((group) => ({ group, comments: sumComments(group), firstId: firstNodeId(group) }))
+    .sort((a, b) => b.comments - a.comments || a.firstId.localeCompare(b.firstId))
+    .map(({ group }) => group);
+
+  const boxes = groups.map((group) => {
+    group.layout({ name: "dagre", rankDir: "BT", nodeSep: 36, rankSep: 72, fit: false, animate: false } as any).run();
+    const box = group.boundingBox({ includeLabels: false });
+    return { group, box };
+  });
+
+  const aspect = container.clientWidth > 0 && container.clientHeight > 0 ? container.clientWidth / container.clientHeight : 16 / 9;
+  const offsets = packBoxes(boxes.map(({ box }) => ({ w: box.w, h: box.h })), aspect, GAP);
+
+  boxes.forEach(({ group, box }, i) => {
+    group.nodes().positions((node) => {
+      const position = node.position();
+      return { x: position.x - box.x1 + offsets[i].x, y: position.y - box.y1 + offsets[i].y };
+    });
+  });
+}
+
+function fitCapped(cy: Core) {
+  cy.fit(undefined, 30);
+  if (cy.zoom() > MAX_FIT_ZOOM) {
+    cy.zoom(MAX_FIT_ZOOM);
+    cy.center();
+  }
+}
+
+const sumComments = (group: Collection) => group.nodes().reduce((sum, node) => sum + (node.data("comments") ?? 0), 0);
+const firstNodeId = (group: Collection) => group.nodes().map((node) => node.id()).sort()[0] ?? "";
 
 function toElements(view: GraphView): ElementDefinition[] {
   const nodes: ElementDefinition[] = view.nodes.map((node) => ({
@@ -180,6 +228,7 @@ function toElements(view: GraphView): ElementDefinition[] {
       under: node.folded?.under,
       display: node.display,
       hoverTitle: node.hoverTitle,
+      comments: node.comments,
     },
   }));
 
