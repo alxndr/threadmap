@@ -44,19 +44,55 @@ describe("buildView", () => {
     expect(countTitle(1, 1)).toBe("1 person across 1 comment");
   });
 
-  it("hides edges below the minimum weight and reports how many", () => {
+  const edge = (from: number, to: number, replyCount: number, type: "rebuts" | "extends" | "asks" = "rebuts") =>
+    ({ from, to, type, replyCount, byType: { ...zero, [type]: replyCount } });
+
+  it("never hides an edge whose removal would cut a drawn idea off", () => {
+    // A chain 3 -> 2 -> 1 where every edge has 1 reply: all of them are needed.
+    const view = buildView(payload({ ideas: [idea(1), idea(2), idea(3)], edges: [edge(2, 1, 1), edge(3, 2, 1)] }));
+    expect(view.edges.map((e) => e.id).sort()).toEqual(["idea:2->idea:1", "idea:3->idea:2"]);
+    expect(view.hiddenEdgeCount).toBe(0);
+  });
+
+  it("keeps a tree connected even when a stronger edge sits below a weak one", () => {
+    // 2 and 3 answer 1 weakly; each has a strong responder of its own.
+    const view = buildView(payload({
+      ideas: [idea(1), idea(2), idea(3), idea(4), idea(5)],
+      edges: [edge(2, 1, 1), edge(3, 1, 1), edge(4, 2, 5), edge(5, 3, 5)],
+    }));
+    expect(view.edges).toHaveLength(4);
+    expect(view.hiddenEdgeCount).toBe(0);
+  });
+
+  it("hides only weak edges that are redundant, and reports how many", () => {
+    // A triangle of 1-reply edges: two keep all three ideas connected, the third is redundant.
     const view = buildView(payload({
       ideas: [idea(1), idea(2), idea(3)],
-      edges: [
-        { from: 2, to: 1, type: "rebuts", replyCount: 1, byType: { ...zero, rebuts: 1 } },
-        { from: 3, to: 1, type: "asks", replyCount: 4, byType: { ...zero, asks: 4 } },
-      ],
+      edges: [edge(2, 1, 1), edge(3, 1, 1), edge(3, 2, 1)],
     }));
-    expect(view.edges.map((e) => e.id)).toEqual(["idea:3->idea:1"]);
+    expect(view.edges).toHaveLength(2);
     expect(view.hiddenEdgeCount).toBe(1);
-    expect(buildView(payload({ ideas: [idea(1), idea(2)], edges: [
-      { from: 2, to: 1, type: "rebuts", replyCount: 1, byType: { ...zero, rebuts: 1 } },
-    ] }), 1).edges).toHaveLength(1);
+  });
+
+  it("keeps every edge at or above the minimum weight, redundant or not", () => {
+    const view = buildView(payload({
+      ideas: [idea(1), idea(2), idea(3)],
+      edges: [edge(2, 1, 3), edge(3, 1, 3), edge(3, 2, 2)],
+    }));
+    expect(view.edges).toHaveLength(3);
+    expect(buildView(payload({
+      ideas: [idea(1), idea(2), idea(3)],
+      edges: [edge(2, 1, 3), edge(3, 1, 3), edge(3, 2, 1)],
+    }), 1).edges).toHaveLength(3);
+  });
+
+  it("prefers the strongest links when choosing which redundant edge to hide", () => {
+    const view = buildView(payload({
+      ideas: [idea(1), idea(2), idea(3)],
+      edges: [edge(2, 1, 1), edge(3, 1, 1), edge(3, 2, 1, "asks")],
+    }), 5);
+    // all weak; ties break on the lowest ids, so 2->1 and 3->1 stay
+    expect(view.edges.map((e) => e.id).sort()).toEqual(["idea:2->idea:1", "idea:3->idea:1"]);
   });
 
   it("draws A->B and B->A as one two-headed edge with both counts", () => {

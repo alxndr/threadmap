@@ -3,7 +3,8 @@
 
 import type { EdgePayload, FoldedPayload, GraphPayload, IdeaPayload, RelationType } from "./types";
 
-// placeholder: edges with fewer reply pairs are hidden by default (PRD Graph model)
+// placeholder: edges with fewer reply pairs are hidden by default (PRD Graph model),
+// but only where hiding them leaves every group of ideas connected (keepConnected)
 export const DEFAULT_MIN_EDGE_WEIGHT = 2;
 
 export interface NodeView {
@@ -108,19 +109,12 @@ export function buildView(payload: GraphPayload, minEdgeWeight = DEFAULT_MIN_EDG
     for (const ideaId of entry.ideaIds) foldedInto.add(`${ideaId}->${entry.under}`);
   }
 
-  let hiddenEdgeCount = 0;
-  const drawable: EdgePayload[] = [];
-  for (const edge of payload.edges) {
-    if (foldedInto.has(`${edge.from}->${edge.to}`)) continue;
-    if (!visibleIds.has(edge.from) || !visibleIds.has(edge.to)) continue;
-    if (edge.replyCount < minEdgeWeight) {
-      hiddenEdgeCount += 1;
-      continue;
-    }
-    drawable.push(edge);
-  }
+  const linking: EdgePayload[] = payload.edges.filter(
+    (edge) =>
+      !foldedInto.has(`${edge.from}->${edge.to}`) && visibleIds.has(edge.from) && visibleIds.has(edge.to),
+  );
 
-  const edges = mergeReverse(drawable);
+  const candidates = mergeReverse(linking);
 
   for (const entry of payload.folded) {
     if (entry.under === "unconnected" || !visibleIds.has(entry.under)) continue;
@@ -129,7 +123,7 @@ export function buildView(payload: GraphPayload, minEdgeWeight = DEFAULT_MIN_EDG
     );
     const byType = sumByType(intoTarget);
     const replyCount = intoTarget.reduce((sum, edge) => sum + edge.replyCount, 0);
-    edges.push({
+    candidates.push({
       id: `${foldedNodeId(entry.under)}->${ideaNodeId(entry.under)}`,
       source: foldedNodeId(entry.under),
       target: ideaNodeId(entry.under),
@@ -139,6 +133,9 @@ export function buildView(payload: GraphPayload, minEdgeWeight = DEFAULT_MIN_EDG
       label: String(replyCount),
     });
   }
+
+  const edges = keepConnected(candidates, minEdgeWeight);
+  const hiddenEdgeCount = candidates.length - edges.length;
 
   return { nodes, edges, hiddenEdgeCount };
 }
@@ -156,6 +153,43 @@ function ideaNode(idea: IdeaPayload): NodeView {
     ideaId: idea.id,
     repliesToDeleted: idea.repliesToDeleted,
   };
+}
+
+const totalReplies = (edge: EdgeView) => edge.replyCount + (edge.reverseCount ?? 0);
+
+/**
+ * Weak edges (fewer than `minEdgeWeight` replies) are hidden only when that
+ * leaves the picture as connected as before. A maximum-weight spanning forest
+ * (Kruskal: strongest edges first, ties on lowest id) is always kept, so every
+ * group of ideas connected in the data stays connected on screen; on top of it
+ * every edge at or above the minimum is kept. What gets hidden is only weak,
+ * redundant links between ideas already connected another way.
+ */
+function keepConnected(edges: EdgeView[], minEdgeWeight: number): EdgeView[] {
+  const parent = new Map<string, string>();
+  const find = (id: string): string => {
+    const up = parent.get(id) ?? id;
+    if (up === id) return id;
+    const root = find(up);
+    parent.set(id, root);
+    return root;
+  };
+
+  const strongestFirst = [...edges].sort((a, b) => totalReplies(b) - totalReplies(a) || a.id.localeCompare(b.id));
+  const kept = new Set<string>();
+
+  for (const edge of strongestFirst) {
+    const sourceRoot = find(edge.source);
+    const targetRoot = find(edge.target);
+    if (sourceRoot !== targetRoot) {
+      parent.set(sourceRoot, targetRoot);
+      kept.add(edge.id);
+    } else if (totalReplies(edge) >= minEdgeWeight) {
+      kept.add(edge.id);
+    }
+  }
+
+  return edges.filter((edge) => kept.has(edge.id));
 }
 
 // A->B and B->A become one two-headed edge carrying both counts.
