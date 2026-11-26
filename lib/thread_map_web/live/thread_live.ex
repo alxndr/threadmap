@@ -525,43 +525,57 @@ defmodule ThreadMapWeb.ThreadLive do
         </div>
       </section>
 
-      <div class={["grid gap-4", @panel && "lg:grid-cols-[1fr_24rem]"]}>
-        <%!-- Visibility is toggled on this wrapper, not on the hook element:
-             LiveView patches only data-* attributes of a phx-update="ignore"
-             element, so a class there would never change after mount. --%>
+      <%!-- Visibility is toggled on this wrapper, not on the hook element:
+           LiveView patches only data-* attributes of a phx-update="ignore"
+           element, so a class there would never change after mount. --%>
+      <div
+        id="graph-frame"
+        class={["rounded-box border border-base-300", @payload == nil && "hidden"]}
+      >
+        <div id="thread-graph" phx-hook="ThreadGraph" phx-update="ignore" data-min-weight="2">
+          <div data-canvas class="h-[70vh] w-full"></div>
+        </div>
+      </div>
+
+      <%!-- Clicking or tapping a circle opens its details in this popup. --%>
+      <div
+        :if={@panel}
+        id="detail-popup"
+        class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
+        phx-window-keydown="close_panel"
+        phx-key="Escape"
+      >
+        <div class="absolute inset-0 bg-black/50" phx-click="close_panel" aria-hidden="true"></div>
         <div
-          id="graph-frame"
-          class={["rounded-box border border-base-300", @payload == nil && "hidden"]}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="panel-title"
+          class="relative w-full max-h-[85vh] overflow-y-auto rounded-t-box bg-base-100 p-5 shadow-xl sm:max-w-xl sm:rounded-box"
         >
-          <div id="thread-graph" phx-hook="ThreadGraph" phx-update="ignore" data-min-weight="2">
-            <div data-canvas class="h-[70vh] w-full"></div>
+          <button
+            type="button"
+            phx-click="close_panel"
+            phx-mounted={JS.focus()}
+            class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3"
+            aria-label="Close"
+          >
+            <.icon name="hero-x-mark" class="size-5" />
+          </button>
+          <div class="pr-8">
+            <.idea_panel
+              :if={match?({:idea, _}, @panel)}
+              details={elem(@panel, 1)}
+              payload={@payload}
+            />
+            <.cached_idea_panel :if={match?({:cached_idea, _}, @panel)} idea={elem(@panel, 1)} />
+            <.edge_panel :if={match?({:edge, _}, @panel)} details={elem(@panel, 1)} />
+            <.folded_panel
+              :if={match?({:folded, _}, @panel)}
+              entry={elem(@panel, 1)}
+              payload={@payload}
+            />
           </div>
         </div>
-
-        <aside
-          :if={@panel}
-          id="detail-panel"
-          class="rounded-box border border-base-300 p-4 space-y-4 overflow-y-auto max-h-[70vh]"
-        >
-          <div class="flex justify-end">
-            <button
-              type="button"
-              phx-click="close_panel"
-              class="btn btn-xs btn-ghost"
-              aria-label="Close"
-            >
-              <.icon name="hero-x-mark" class="size-4" />
-            </button>
-          </div>
-          <.idea_panel :if={match?({:idea, _}, @panel)} details={elem(@panel, 1)} payload={@payload} />
-          <.cached_idea_panel :if={match?({:cached_idea, _}, @panel)} idea={elem(@panel, 1)} />
-          <.edge_panel :if={match?({:edge, _}, @panel)} details={elem(@panel, 1)} />
-          <.folded_panel
-            :if={match?({:folded, _}, @panel)}
-            entry={elem(@panel, 1)}
-            payload={@payload}
-          />
-        </aside>
       </div>
     </Layouts.app>
     """
@@ -579,7 +593,9 @@ defmodule ThreadMapWeb.ThreadLive do
     ~H"""
     <div class="space-y-4" id={"idea-#{@idea.id}"}>
       <div>
-        <h2 class="text-lg font-semibold leading-snug">{Idea.display_text(@idea)}</h2>
+        <h2 id="panel-title" class="text-lg font-semibold leading-snug">
+          {Idea.display_text(@idea)}
+        </h2>
         <p class="text-sm text-base-content/70">
           {@counts["people"]} {plural(@counts["people"] || 0, "person", "people")} across {@counts[
             "comments"
@@ -640,7 +656,9 @@ defmodule ThreadMapWeb.ThreadLive do
 
       <details class="text-sm">
         <summary class="cursor-pointer font-semibold">
-          All {length(@details.members)} comments
+          {if length(@details.members) == 1,
+            do: "The comment",
+            else: "All #{length(@details.members)} comments"}
         </summary>
         <ul class="mt-2 space-y-2">
           <li :for={member <- @details.members}>
@@ -667,7 +685,7 @@ defmodule ThreadMapWeb.ThreadLive do
   defp cached_idea_panel(assigns) do
     ~H"""
     <div class="space-y-2">
-      <h2 class="text-lg font-semibold leading-snug">{@idea["label"]}</h2>
+      <h2 id="panel-title" class="text-lg font-semibold leading-snug">{@idea["label"]}</h2>
       <p class="text-sm text-base-content/70">
         {@idea["people"]} people across {@idea["comments"]} comments
       </p>
@@ -683,10 +701,11 @@ defmodule ThreadMapWeb.ThreadLive do
   defp edge_panel(assigns) do
     ~H"""
     <div class="space-y-4 text-sm">
+      <h2 id="panel-title" class="text-lg font-semibold">Replies between these ideas</h2>
       <div :for={direction <- @details.directions} class="space-y-2">
-        <h2 class="font-semibold leading-snug">
+        <h3 class="font-semibold leading-snug">
           {@details.labels[direction.from]} → {@details.labels[direction.to]}
-        </h2>
+        </h3>
         <p>{breakdown(direction.by_type)}</p>
         <ul :if={direction.pairs != []} class="space-y-1">
           <li :for={pair <- direction.pairs}>
@@ -711,7 +730,7 @@ defmodule ThreadMapWeb.ThreadLive do
 
     ~H"""
     <div class="space-y-2 text-sm">
-      <h2 class="font-semibold">
+      <h2 id="panel-title" class="text-lg font-semibold">
         {if @entry["under"] == "unconnected",
           do: "Unconnected ideas",
           else: "Responses to #{@ideas[@entry["under"]]["label"]}"}

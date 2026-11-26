@@ -56,8 +56,10 @@ export const ThreadGraph = {
         {
           selector: "node",
           style: {
-            shape: "round-rectangle",
-            width: 190,
+            // Uniform circles holding only "people / comments" (PRD: size never
+            // encodes popularity); the label shows on hover and in the popup.
+            shape: "ellipse",
+            width: 64,
             height: 64,
             "background-color": color("node"),
             "border-width": 1,
@@ -65,9 +67,11 @@ export const ThreadGraph = {
             "border-opacity": 0.35,
             label: "data(display)",
             "text-wrap": "wrap",
-            "text-max-width": "175px",
+            "text-max-width": "60px",
             "text-valign": "center",
-            "font-size": 11,
+            "text-halign": "center",
+            "font-size": 13,
+            "font-weight": 600,
             color: color("text"),
           },
         },
@@ -96,6 +100,9 @@ export const ThreadGraph = {
       ],
     });
 
+    // Exposed for debugging and browser tests, like window.liveSocket in app.js.
+    (this.el as HTMLElement & { cy?: Core }).cy = this.cy;
+
     // The canvas may be hidden (zero-sized) when the hook mounts, and Cytoscape
     // caches its container size; re-measure and refit whenever it changes.
     this.resizeObserver = new ResizeObserver(() => {
@@ -117,7 +124,7 @@ export const ThreadGraph = {
       else this.pushEvent("open_edge", { from: data.fromIdea, to: data.toIdea });
     });
 
-    this.cy.on("mouseover", "node", (event) => (canvas.title = event.target.data("countTitle")));
+    this.cy.on("mouseover", "node", (event) => (canvas.title = event.target.data("hoverTitle")));
     this.cy.on("mouseout", "node", () => (canvas.title = ""));
 
     this.handleEvent("graph:update", (payload: GraphPayload) => {
@@ -171,8 +178,8 @@ function toElements(view: GraphView): ElementDefinition[] {
       kind: node.kind,
       ideaId: node.ideaId,
       under: node.folded?.under,
-      display: node.kind === "idea" ? `${node.label}\n${node.countLabel}` : node.label,
-      countTitle: node.countTitle,
+      display: node.display,
+      hoverTitle: node.hoverTitle,
     },
   }));
 

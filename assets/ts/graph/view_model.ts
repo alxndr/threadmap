@@ -12,6 +12,8 @@ export interface NodeView {
   label: string;
   countLabel: string; // "12 / 19"
   countTitle: string; // "12 people across 19 comments"
+  display: string; // the text inside the circle: "12 / 19", or "+7\n30 / 41" for a folded entry
+  hoverTitle: string; // the idea's label, shown on hover since the circle holds only counts
   ideaId?: number;
   folded?: FoldedPayload;
   repliesToDeleted: number;
@@ -89,6 +91,8 @@ export function buildView(payload: GraphPayload, minEdgeWeight = DEFAULT_MIN_EDG
       label: foldedLabel(entry),
       countLabel: countLabel(entry.people, entry.comments),
       countTitle: countTitle(entry.people, entry.comments),
+      display: `+${entry.ideaIds.length}\n${countLabel(entry.people, entry.comments)}`,
+      hoverTitle: foldedLabel(entry),
       folded: entry,
       repliesToDeleted: 0,
     });
@@ -144,6 +148,8 @@ function ideaNode(idea: IdeaPayload): NodeView {
     label: nodeLabel(idea.label),
     countLabel: countLabel(idea.people, idea.comments),
     countTitle: countTitle(idea.people, idea.comments),
+    display: countLabel(idea.people, idea.comments),
+    hoverTitle: `${idea.label} (${countTitle(idea.people, idea.comments)})`,
     ideaId: idea.id,
     repliesToDeleted: idea.repliesToDeleted,
   };

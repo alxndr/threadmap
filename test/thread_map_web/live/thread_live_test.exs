@@ -175,4 +175,17 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     assert html =~ "1 rebut"
     assert html =~ "carol"
   end
+
+  test "clicking a circle opens its details in a popup that closes", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/?id=100")
+    ideas = run_to_completion(view)
+    refute has_element?(view, "#detail-popup")
+
+    render_hook(view, "open_idea", %{"id" => hd(ideas)["id"]})
+    assert has_element?(view, "#detail-popup [role=dialog][aria-labelledby=panel-title]")
+    assert has_element?(view, "#detail-popup #panel-title")
+
+    view |> element("#detail-popup button[aria-label=Close]") |> render_click()
+    refute has_element?(view, "#detail-popup")
+  end
 end

@@ -102,6 +102,24 @@ describe("breakdownLabel", () => {
   });
 });
 
+describe("circle text", () => {
+  it("an idea's circle shows only people / comments, with its label on hover", () => {
+    const view = buildView(payload({ ideas: [idea(1, 12, 19)] }));
+    expect(view.nodes[0].display).toBe("12 / 19");
+    expect(view.nodes[0].hoverTitle).toBe("Idea 1 (12 people across 19 comments)");
+  });
+
+  it("a folded entry's circle shows how many ideas it holds and its totals", () => {
+    const view = buildView(payload({
+      ideas: [idea(1), idea(2, 1, 1, false), idea(3, 1, 1, false)],
+      folded: [{ under: 1, ideaIds: [2, 3], previewIds: [2, 3], people: 2, comments: 5 }],
+    }));
+    const folded = view.nodes.find((n) => n.kind === "folded")!;
+    expect(folded.display).toBe("+2\n2 / 5");
+    expect(folded.hoverTitle).toBe("+2 more responses, 2 / 5");
+  });
+});
+
 describe("nodeLabel", () => {
   it("keeps short labels whole", () => {
     expect(nodeLabel("Remote work hurts mentoring.")).toBe("Remote work hurts mentoring.");
