@@ -7,7 +7,13 @@
     * [ ] forum.kglw.net
     * [ ] Bluesky
 
+
 ## ops
 
-* [ ] run lint/check/test via GitHub Actions on every merge/commit to main
-    * [ ] deploy to GitHub Pages on successful test run
+* [x] run lint/check/test via GitHub Actions on every merge/commit to main
+    * [ ] GitHub Action to deploy to Gigalixir
+
+
+## eye candy
+
+* [ ] logo / favicon: nodes connected by lines, one root with 3+ leaf nodes
