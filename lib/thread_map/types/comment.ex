@@ -21,9 +21,8 @@ defmodule ThreadMap.Types.Comment do
     # 1 = top-level
     :depth,
     status: :live,
-    # Departure from the spec's struct: the normalizer also keeps the paragraphs
-    # it split `text` into, with a flag for paragraphs that were entirely italic,
-    # because quote detection needs italics and `text` itself carries no markup.
+    # the paragraphs `text` was split into, each flagged if entirely italic;
+    # quote detection needs italics, and `text` itself carries no markup
     paragraphs: [],
     # set by ThreadMap.Quotes: the author's own words only
     own_text: nil,

@@ -58,6 +58,7 @@ defmodule ThreadMap.Types.Comment do
     :permalink,       # URL of the comment on its platform
     :depth,           # 1 = top-level
     status: :live,    # :live | :deleted | :dead
+    paragraphs: [],   # [%{text, italic}]: the paragraphs of `text`, flagged if entirely italic (quote detection)
     own_text: nil,    # set by ThreadMap.Quotes: the author's own words only
     quotes: []        # [%{text: String.t(), source: :parent | :external}]
   ]
@@ -162,7 +163,7 @@ These four stages are pure functions over a `Thread`, so they get the densest te
 1. Converts the nested `children` tree into `comments` and `children` maps, with `depth` 1 for top-level comments.
 2. Converts comment HTML to plain text: `<p>` becomes a paragraph break, entities are decoded (`&gt;` to `>`), `<i>` is kept as an italic marker for quote detection, links keep their URL text.
 3. Sets `permalink` to `https://news.ycombinator.com/item?id=<id>`.
-4. Marks comments `:deleted` or `:dead` from Firebase's explicit `deleted` and `dead` flags, and never carries a dead comment's text into the pipeline. Confirmed against the record thread: Algolia omits both kinds, together with every reply beneath them, which is why it is not used (ADR 0004).
+4. Marks comments `:deleted` or `:dead` from Firebase's explicit `deleted` and `dead` flags, and never carries a dead comment's text into the pipeline. (ADR 0004)
 5. Orders each comment's children in HN's ranked order (Firebase `kids` order); if that order is unavailable, by `created_at`.
 6. Never fails on a missing score: HN often returns `null` points.
 
@@ -202,16 +203,18 @@ These stages call models, so their tests run against fakes and check decisions a
 2. A depth with more than `chunk_size` comments splits into consecutive chunks, each its own wave.
 3. Blank placeholders never appear in a wave.
 
-### `Matching.match(comment, context, snapshot, models) :: {Assignment.t(), [claim]}`
+### `Matching.match(comment, context, snapshot, models, opts) :: {:ok, Result.t()} | {:error, term()}`
+
+`Result` holds the comment's `Assignment`, its `proposal` (`nil` when it attached, a list of claims, or `:no_substance`) and its own-words embedding when one was computed. `opts` gives the parent's idea IDs and whether the parent is a placeholder.
 
 `snapshot` is the idea list as it stood when the wave started. Rules apply in this order:
 
 1. A top-level comment gets relation `:top_level` and skips classification.
 2. A reply to a blank placeholder gets relation `:parent_unknown`, skips classification, and has no parent ideas to include.
 3. Any other reply is classified; its relation is the highest-probability label, with ties broken rebuts, extends, asks, supports.
-4. A `:supports` reply is scored only against its parent's ideas and joins every one scoring 0.67 or more. If none does, it continues to step 5.
+4. A `:supports` reply is scored only against its parent's ideas and joins every one scoring 0.67 or more. If none does, it continues to step 5, reusing those scores rather than asking again.
 5. Shortlist: embed `own_text`, take the 8 (placeholder, range 5 to 10) nearest ideas in the snapshot by cosine similarity, and add the parent's ideas if missing.
-6. Score each shortlisted idea with `same_idea`; attach the comment to every idea scoring 0.67 or more. The threshold is inclusive.
+6. Score each shortlisted idea with `same_idea`; attach the comment to every idea scoring 0.67 or more. The threshold is inclusive. An adapter that exports `same_idea_many/2` (Jev) scores the whole shortlist in one request (ADR 0005).
 7. If nothing reaches 0.67, call `Proposer.propose`; the returned claims become candidates for reconciliation.
 
 Test cases:
@@ -258,7 +261,7 @@ Test cases:
 2. Rewrites every assignment that pointed at a merged-away idea.
 3. Calls `Summarizer.label` once per surviving idea with up to 30 (placeholder) member texts, chosen nearest the idea's centroid.
 4. If labeling fails, the idea keeps its claim as its label; the run does not fail.
-5. Writes no summary; the panel's key points are chosen on demand by `Excerpts.pick`.
+5. Writes no summary; key points for every idea are chosen at the end of the run by `ThreadMap.PanelData` (ADR 0009).
 
 ## Edges, counts, folding and excerpts
 
@@ -306,10 +309,10 @@ Each analysis runs as one supervised job that streams a graph payload to the bro
 ### `Pipeline.run(url, opts)`
 
 1. Runs as a task under a `Task.Supervisor`, one per analysis, so a crash in one job never affects another.
-2. Caps concurrent calls per model with `Task.async_stream(max_concurrency: n, ordered: true)`: Jev 16 (shared by all its roles), embedder 8 (all placeholders, tuned during the prototype).
+2. Matches a wave's comments in parallel with `Task.async_stream(ordered: true)`, while a semaphore per model service (`ThreadMap.Models.Gate`), shared by every job, caps concurrent calls: Jev 16 (shared by all its roles), embedder 8 (placeholders, tuned during the prototype).
 3. Retries a failed model call twice with backoff (250 ms, then 1 s; placeholders). A comment whose calls still fail is left out of every idea and listed in the result's `failed` count; the run continues.
 4. Broadcasts on `Phoenix.PubSub` topic `job:<id>`: `{:fetched, count}`, `{:wave_done, index, payload}`, `{:cleanup_done, payload}` and `{:failed, reason}`.
-5. Runs one job at a time on the inference machine and queues the rest, reporting queue position (see Defaults).
+5. `ThreadMap.Jobs` runs one job at a time and queues the rest, reporting queue position (see Defaults).
 6. Test: with a fake that fails once and then succeeds, the comment is matched normally; with a fake that always fails, the comment is counted in `failed` and every other comment still lands.
 7. Test: a thread with three depth levels produces three `:wave_done` events, in order, then one `:cleanup_done`.
 
@@ -320,7 +323,8 @@ type RelationType = "rebuts" | "extends" | "asks";
 
 interface GraphPayload {
   thread: { title: string; url: string; fetchedAt: string; totalComments: number; omitted: number; failed: number };
-  ideas: { id: number; label: string; people: number; comments: number; repliesToDeleted: number }[];
+  ideas: { id: number; label: string; people: number; comments: number; repliesToDeleted: number;
+           visible: boolean }[];   // false when folded away (a leaf can be folded under one idea and drawn as another's only child)
   edges: { from: number; to: number; type: RelationType; replyCount: number;
            byType: Record<RelationType, number> }[];
   folded: { under: number | "unconnected"; ideaIds: number[]; previewIds: number[];
@@ -384,24 +388,7 @@ Writing the spec surfaced eleven cases the PRD does not decide; each default bel
 | Duplicate claims within a wave | Merge transitively (A~B and B~C make one idea) | Merge only pairs that match directly |
 | A comment whose model calls keep failing | Left out of every idea and counted as failed; the run continues | Fail the whole run |
 | Several analyses at once on one inference machine | One runs, the rest queue with a visible position | Run them interleaved, each slower |
-| HN reply order | Firebase `kids` order, decided (ADR 0004): Algolia's time order is not used | Time posted only |
+| HN reply order | Firebase `kids` order (ADR 0004) | Time posted only |
 | Excerpts for an idea | Prefer different authors | Pure nearness to the idea's center |
 
 New numeric placeholders introduced here: shortlist and neighbor size 8, chunk size 250, up to 30 texts per label, claims capped at 40 words, concurrency caps of 16 and 8, a 0.5 key point threshold from a 20-sentence shortlist, and retry delays of 250 ms and 1 s. Like the PRD's placeholders, each is a starting value for the prototype to tune.
-
-## Implementation notes
-
-The build (repository `threadmap`, 2026-11-26) follows this spec, with these departures; each is recorded in code or in an ADR under `docs/adr/`.
-
-| Area | Spec | As built | Why |
-| --- | --- | --- | --- |
-| HN source | Algolia items endpoint | Firebase crawl, 32 requests at a time | Algolia drops deleted and dead comments with their replies (ADR 0004) |
-| `Comment` | `text` only | also `paragraphs`, each flagged if entirely italic | quote detection needs italics; `text` carries no markup |
-| `Matching.match` | returns `{Assignment, [claim]}` | returns a `Result` with assignment, proposal and the comment's embedding | cleanup picks label texts near each idea's centre |
-| Scoring | one `same_idea` call per pair | `same_idea_many/2` when the adapter exports it: one Jev request per comment | TypeSafe bundles questions that share state (ADR 0005) |
-| Supports fall-through | rescore parent ideas in the shortlist | reuse the scores from the supports step | avoids asking the same question twice |
-| Concurrency caps | `Task.async_stream` per model | a semaphore per model service, shared by all jobs | caps hold across comments and jobs |
-| Payload | ideas without visibility | each idea carries `visible` | a leaf can be folded under one idea and drawn as another's only child |
-| Claims, labels, summaries | written by a local LLM; summaries streamed | chosen verbatim by Jev; key points replace summaries | one model service, and nothing shown can misquote a commenter (ADR 0007) |
-| Queue | inside `Pipeline` | `ThreadMap.Jobs` | separates the one-at-a-time queue from the wave loop |
-| Detail panel | loaded from the server on demand | sent with the final payload (`ThreadMap.PanelData`), rendered and searched in the browser, cached in IndexedDB for one week | the server keeps nothing after a run (ADR 0009) |

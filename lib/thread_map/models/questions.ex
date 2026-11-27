@@ -45,11 +45,8 @@ defmodule ThreadMap.Models.Questions do
   @doc """
   Noul: do two claims make the same point with the same position?
 
-  Wording chosen in eval/same_claim_variants.exs (2026-11-26): an earlier
-  version counted "one is narrower or broader" as different, which kept
-  near-paraphrases such as "Remote work hurts junior mentoring" and "Juniors
-  learn less when working remotely" apart (about 0.5). This version scored
-  5/5 on tuning cases and 7/7 on held-out cases, against 3/5 and 6/7.
+  A more general wording of the same point counts as the same claim, so
+  near-paraphrases merge. Probed live in eval/same_claim_variants.exs.
   """
   def same_claim do
     %{

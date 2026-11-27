@@ -3,8 +3,8 @@ defmodule ThreadMap.Payload do
   Builds the JSON payload sent to the browser after every wave: the only
   contract between the Elixir and TypeScript halves (see `assets/ts/graph/types.ts`).
 
-  One addition to the spec's payload: each idea carries `visible`, because
-  which leaf ideas stay drawn depends on fold rules the server already applies.
+  Each idea carries `visible`, because which leaf ideas stay drawn depends on
+  fold rules the server applies.
   """
 
   alias ThreadMap.Fold

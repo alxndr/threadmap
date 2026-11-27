@@ -2,10 +2,9 @@ defmodule ThreadMap.Sources.HackerNews do
   @moduledoc """
   Fetches a Hacker News thread and normalizes it to a `Thread`.
 
-  Uses the official Firebase API, one request per item, rather than the Algolia
-  items endpoint the PRD names: Algolia drops deleted and dead comments together
-  with their entire subtrees (12% of the live comments in the record thread), and
-  orders replies by time instead of HN's ranking. See ADR 0004.
+  Uses the official Firebase API, one request per item: it returns deleted and
+  dead comments (kept as placeholders when they have live replies) and each
+  comment's replies in HN's ranked order. See ADR 0004.
   """
 
   alias ThreadMap.Types.{Comment, Thread}

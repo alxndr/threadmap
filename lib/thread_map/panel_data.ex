@@ -63,8 +63,8 @@ defmodule ThreadMap.PanelData do
   defp order_key(comment),
     do: {comment.depth, comment.created_at && DateTime.to_unix(comment.created_at), comment.id}
 
-  # Chosen for every idea at the end of the run (one Jev request per idea),
-  # instead of on demand, so no request is needed when a popup opens.
+  # Chosen for every idea at the end of the run (one Jev request per idea), so
+  # opening a popup needs no request.
   defp key_points(ideas, thread, models) do
     ideas
     |> Task.async_stream(
