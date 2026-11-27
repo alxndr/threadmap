@@ -59,3 +59,55 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  # Deploys main to Gigalixir after both test jobs pass (ADR 0010). Does
+  # nothing until the repository variable GIGALIXIR_APP_NAME is set.
+  #
+  # Repository secrets: GIGALIXIR_EMAIL, GIGALIXIR_API_KEY, TYPESAFE_API_KEY.
+  # The TypeSafe key is copied into the app's server-side config on Gigalixir;
+  # it never reaches the browser or the built assets.
+  deploy:
+    name: Deploy to Gigalixir
+    needs: [elixir, assets]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GIGALIXIR_APP_NAME != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-gigalixir
+      cancel-in-progress: false
+    env:
+      APP: ${{ vars.GIGALIXIR_APP_NAME }}
+      # The app's public host; LiveView accepts browser connections only from it.
+      PHX_HOST: ${{ vars.PHX_HOST || format('{0}.gigalixirapp.com', vars.GIGALIXIR_APP_NAME) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Gigalixir's git server needs the history, not a shallow clone.
+          fetch-depth: 0
+
+      # The Gigalixir CLI and git both read credentials from ~/.netrc.
+      - name: Authenticate with Gigalixir
+        env:
+          GIGALIXIR_EMAIL: ${{ secrets.GIGALIXIR_EMAIL }}
+          GIGALIXIR_API_KEY: ${{ secrets.GIGALIXIR_API_KEY }}
+        run: |
+          umask 077
+          for host in api.gigalixir.com git.gigalixir.com; do
+            printf 'machine %s\n  login %s\n  password %s\n' "$host" "$GIGALIXIR_EMAIL" "$GIGALIXIR_API_KEY"
+          done > ~/.netrc
+
+      - name: Install the Gigalixir CLI
+        run: pipx install gigalixir
+
+      # Setting config restarts the app; the push below restarts it again with new code.
+      - name: Set the app's server-side configuration
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+        run: >
+          gigalixir config:set -a "$APP"
+          TYPESAFE_API_KEY="$TYPESAFE_API_KEY"
+          THREADMAP_MODELS=jev
+          PHX_SERVER=true
+          PHX_HOST="$PHX_HOST"
+
+      - name: Push to Gigalixir
+        run: git push --force "https://git.gigalixir.com/$APP.git" HEAD:refs/heads/main

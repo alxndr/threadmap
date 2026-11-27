@@ -84,7 +84,10 @@ defmodule ThreadMap.MixProject do
       setup: ["deps.get", "cmd npm install --prefix assets", "assets.setup", "assets.build"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["compile", "tailwind thread_map", "esbuild thread_map"],
+      # compile first: Phoenix generates the colocated CSS and hooks the asset
+      # build imports, and a fresh build (as on Gigalixir) has none yet
       "assets.deploy": [
+        "compile",
         "tailwind thread_map --minify",
         "esbuild thread_map --minify",
         "phx.digest"

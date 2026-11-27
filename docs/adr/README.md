@@ -28,3 +28,4 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0007](0007-live-text-generation.md) | No generative LLM: Jev selects every sentence shown | Accepted |
 | [0008](0008-force-directed-layout.md) | Force-directed layout that fills the canvas | Accepted |
 | [0009](0009-panel-data-in-the-browser.md) | The browser holds results; the server keeps nothing after a run | Accepted |
+| [0010](0010-deploy-to-gigalixir.md) | Deploy to Gigalixir's free tier from GitHub Actions, with the owner's Jev key | Accepted |

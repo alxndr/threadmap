@@ -86,7 +86,23 @@ if config_env() == :prod do
       You can generate one by calling: mix phx.gen.secret
       """
 
-  host = System.get_env("PHX_HOST") || "example.com"
+  # LiveView only accepts browser connections from this host (check_origin),
+  # so a wrong or missing value would break every page; fail at startup instead.
+  host =
+    System.get_env("PHX_HOST") ||
+      raise """
+      environment variable PHX_HOST is missing.
+      Set it to the public host name, e.g. my-app.gigalixirapp.com
+      """
+
+  # Every mode except the offline demo calls Jev.
+  if System.get_env("THREADMAP_MODELS") != "demo" and
+       System.get_env("TYPESAFE_API_KEY") in [nil, ""] do
+    raise """
+    environment variable TYPESAFE_API_KEY is missing.
+    It is set from the GitHub secret of the same name on each deploy (ADR 0010).
+    """
+  end
 
   config :thread_map, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 

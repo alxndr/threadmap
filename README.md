@@ -41,6 +41,18 @@ TYPESAFE_API_KEY=... mix phx.server
 
 Then open http://localhost:4000 and paste a Hacker News thread link.
 
+## Deploying
+
+`main` deploys to Gigalixir's free tier after CI passes (ADR 0010). One-time setup:
+
+1. Create a free Gigalixir app on the **gigalixir-26** stack and note its name.
+2. In the GitHub repository's settings, add:
+   - secrets `GIGALIXIR_EMAIL`, `GIGALIXIR_API_KEY` (from `gigalixir account:api_key:regenerate` or the Gigalixir dashboard) and `TYPESAFE_API_KEY`
+   - the variable `GIGALIXIR_APP_NAME`, and optionally `PHX_HOST` for a custom domain (defaults to `<app>.gigalixirapp.com`)
+3. Push to `main`. The deploy job copies the TypeSafe key into the app's server-side config and pushes the code.
+
+To rehearse a production build locally: `MIX_ENV=prod mix assets.deploy && MIX_ENV=prod mix release`.
+
 ## Tests
 
 ```sh
