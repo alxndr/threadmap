@@ -2,7 +2,7 @@
 
 Turns a comment thread URL into an interactive graph of the distinct ideas in it: comments that make the same point are grouped into one node, and edges show how ideas rebut, extend or question each other. Every node links back to the real comments behind it, and every sentence shown is a commenter's own words.
 
-Design documents: the PRD (Claude doc), [`docs/threadmap-implementation-spec.md`](docs/threadmap-implementation-spec.md), and the architecture decision records in [`docs/adr/`](docs/adr/README.md).
+Design documents: the PRD (a Claude doc) for what the product is for and its open questions, and the architecture decision records in [`docs/adr/`](docs/adr/README.md) for how and why it is built this way.
 
 ## Running it
 

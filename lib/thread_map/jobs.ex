@@ -1,7 +1,7 @@
 defmodule ThreadMap.Jobs do
   @moduledoc """
   Runs analyses one at a time and queues the rest, since a single inference
-  machine serves every job (spec default: one runs, the rest wait with a
+  machine serves every job (a default awaiting confirmation in the PRD: one runs, the rest wait with a
   visible position). Each job runs as a task under `ThreadMap.JobSupervisor`,
   so a crash in one job never affects another.
 

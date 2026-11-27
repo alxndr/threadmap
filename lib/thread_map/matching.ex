@@ -69,7 +69,7 @@ defmodule ThreadMap.Matching do
 
   defp blank?(text), do: text == nil or String.trim(text) == ""
 
-  # Spec default: a reply that is only quotes joins its parent's ideas as support,
+  # Default awaiting confirmation (PRD: build defaults): a reply that is only quotes joins its parent's ideas as support,
   # like "+1"; a top-level one joins no idea. Both resolve after the wave.
   defp only_quotes(comment, parent_placeholder?) do
     relation =

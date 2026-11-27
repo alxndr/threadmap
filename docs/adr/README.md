@@ -4,7 +4,7 @@ Each significant architectural decision gets one short, numbered Markdown file h
 
 ## When to write one
 
-Write an ADR when a choice is hard to reverse, affects more than one module, picks between real alternatives, or departs from the PRD or implementation spec. Small, local choices belong in code comments instead.
+Write an ADR when a choice is hard to reverse, affects more than one module, picks between real alternatives, or departs from the PRD. Small, local choices belong in code comments instead.
 
 ## How
 
