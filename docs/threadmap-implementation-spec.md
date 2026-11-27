@@ -329,9 +329,9 @@ interface GraphPayload {
 }
 ```
 
-The detail panel loads on demand: opening a node sends `open_idea` with its ID, and the server replies with member comments (author, time, permalink) and verified key points; there is no written summary (ADR 0007).
+The final payload also carries `details`: each idea's member comments (author, time, permalink, the author's own words), verified key points chosen at the end of the run, and up to 50 reply pairs per edge. The browser renders the popups and runs search from it, and the server keeps nothing after a run (ADR 0009). There is no written summary (ADR 0007).
 
-**Browser cache.** The final payload is stored in `localStorage` under `threadmap:v1:<platform>:<thread id>` with its fetch time, inside `try/catch` because storage can be unavailable. A cached result skips the Confirm step and shows a refresh option.
+**Browser cache.** The final payload, comments included, is stored in IndexedDB (a big thread's text can pass `localStorage`'s usual 5 MB limit) under `threadmap:v2:<platform>:<thread id>` with its fetch and save times; every access fails soft because storage can be unavailable. A cached result skips the Confirm step, is drawn without contacting the server, and shows a refresh option. Results are deleted one week after they were saved (decided 2026-11-27).
 
 **Browser tests (Vitest).** Given fixed payloads: the graph shows one node per visible idea; a folded entry reads "+7 more responses, 30 / 41"; a node's count reads "12 / 19" and expands to "12 people across 19 comments"; an edge's panel lists its full type breakdown.
 
@@ -403,4 +403,5 @@ The build (repository `threadmap`, 2026-11-26) follows this spec, with these dep
 | Concurrency caps | `Task.async_stream` per model | a semaphore per model service, shared by all jobs | caps hold across comments and jobs |
 | Payload | ideas without visibility | each idea carries `visible` | a leaf can be folded under one idea and drawn as another's only child |
 | Claims, labels, summaries | written by a local LLM; summaries streamed | chosen verbatim by Jev; key points replace summaries | one model service, and nothing shown can misquote a commenter (ADR 0007) |
-| Queue, details | inside `Pipeline` | `ThreadMap.Jobs` and `ThreadMap.Details` | separate the queue and panel loading from the wave loop |
+| Queue | inside `Pipeline` | `ThreadMap.Jobs` | separates the one-at-a-time queue from the wave loop |
+| Detail panel | loaded from the server on demand | sent with the final payload (`ThreadMap.PanelData`), rendered and searched in the browser, cached in IndexedDB for one week | the server keeps nothing after a run (ADR 0009) |
