@@ -104,6 +104,20 @@ if config_env() == :prod do
     """
   end
 
+  # Every page asks for this password (ADR 0011). Nothing limits guessing, so
+  # a short password would be a weak gate; refuse to start with one.
+  site_password = System.get_env("SITE_PASSWORD", "")
+
+  if String.length(site_password) < 16 do
+    raise """
+    environment variable SITE_PASSWORD is missing or shorter than 16 characters.
+    It is set from the GitHub secret of the same name on each deploy (ADR 0011).
+    Generate one with: openssl rand -base64 24
+    """
+  end
+
+  config :thread_map, :site_password, site_password
+
   config :thread_map, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :thread_map, ThreadMapWeb.Endpoint,

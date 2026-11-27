@@ -3,6 +3,7 @@ defmodule ThreadMapWeb.Router do
 
   pipeline :browser do
     plug :accepts, ["html"]
+    plug ThreadMapWeb.SiteGate
     plug :fetch_session
     plug :fetch_live_flash
     plug :put_root_layout, html: {ThreadMapWeb.Layouts, :root}

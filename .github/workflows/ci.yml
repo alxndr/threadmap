@@ -102,9 +102,11 @@ jobs:
       - name: Set the app's server-side configuration
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
         run: >
           gigalixir config:set -a "$APP"
           TYPESAFE_API_KEY="$TYPESAFE_API_KEY"
+          SITE_PASSWORD="$SITE_PASSWORD"
           THREADMAP_MODELS=jev
           PHX_SERVER=true
           PHX_HOST="$PHX_HOST"

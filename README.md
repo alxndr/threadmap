@@ -47,9 +47,9 @@ Then open http://localhost:4000 and paste a Hacker News thread link.
 
 1. Create a free Gigalixir app on the **gigalixir-26** stack and note its name.
 2. In the GitHub repository's settings, add:
-   - secrets `GIGALIXIR_EMAIL`, `GIGALIXIR_API_KEY` (from `gigalixir account:api_key:regenerate` or the Gigalixir dashboard) and `TYPESAFE_API_KEY`
+   - secrets `GIGALIXIR_EMAIL`, `GIGALIXIR_API_KEY` (from `gigalixir account:api_key:regenerate` or the Gigalixir dashboard), `TYPESAFE_API_KEY` and `SITE_PASSWORD` (at least 16 characters, e.g. from `openssl rand -base64 24`; ADR 0011)
    - the variable `GIGALIXIR_APP_NAME`, and optionally `PHX_HOST` for a custom domain (defaults to `<app>.gigalixirapp.com`)
-3. Push to `main`. The deploy job copies the TypeSafe key into the app's server-side config and pushes the code.
+3. Push to `main`. The deploy job copies the TypeSafe key and site password into the app's server-side config and pushes the code. Visitors sign in with the user name `threadmap` and the site password.
 
 To rehearse a production build locally: `MIX_ENV=prod mix assets.deploy && MIX_ENV=prod mix release`.
 
