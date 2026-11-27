@@ -18,7 +18,7 @@ jobs:
     env:
       MIX_ENV: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Versions come from .tool-versions, the same file mise reads locally.
       - uses: erlef/setup-beam@v1
@@ -27,7 +27,7 @@ jobs:
           version-type: strict
 
       - name: Cache deps and build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             deps
@@ -48,9 +48,9 @@ jobs:
       run:
         working-directory: assets
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .tool-versions
           cache: npm
@@ -79,7 +79,7 @@ jobs:
       # The app's public host; LiveView accepts browser connections only from it.
       PHX_HOST: ${{ vars.PHX_HOST || format('{0}.gigalixirapp.com', vars.GIGALIXIR_APP_NAME) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Gigalixir's git server needs the history, not a shallow clone.
           fetch-depth: 0
