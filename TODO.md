@@ -11,7 +11,9 @@
 ## ops
 
 * [x] run lint/check/test via GitHub Actions on every merge/commit to main
-    * [ ] GitHub Action to deploy to Gigalixir
+    * [x] GitHub Action to deploy to Gigalixir
+* [ ] move the PRD into this repo
+* [ ] explore more funding options and remove the password gate
 
 
 ## eye candy
