@@ -5,7 +5,7 @@
 
 import cytoscape, { type Collection, type Core, type ElementDefinition } from "cytoscape";
 import fcose from "cytoscape-fcose";
-import { clearLegacy, loadResult, saveResult } from "./cache";
+import { clearLegacy, loadResult, purgeExpired, saveResult } from "./cache";
 import { packAround, stretchToAspect } from "./fill";
 import { edgePanel, foldedPanel, ideaPanel, searchIdeas, type Panel } from "./panels";
 import { closePopup, showPopup } from "./popup";
@@ -172,6 +172,7 @@ export const ThreadGraph = {
     // A saved result is drawn straight from the browser's store; the server only
     // hears that it was found, plus the thread header it shows.
     clearLegacy();
+    purgeExpired();
     this.handleEvent("cache:lookup", async ({ platform, id }: { platform: string; id: string }) => {
       const cached = await loadResult(platform, id);
       if (cached) {
