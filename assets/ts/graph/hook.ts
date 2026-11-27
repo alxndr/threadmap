@@ -1,11 +1,14 @@
-// LiveView hook that draws the idea graph with Cytoscape.js. All display
-// rules live in view_model.ts; this file only maps the view onto Cytoscape
-// and forwards clicks to the server.
+// LiveView hook that draws the idea graph with Cytoscape.js and, from the
+// payload the browser holds, opens popups and runs search locally (ADR 0009).
+// Display rules live in view_model.ts and panels.ts; this file only wires them
+// to Cytoscape, the popup and the browser cache.
 
 import cytoscape, { type Collection, type Core, type ElementDefinition } from "cytoscape";
 import fcose from "cytoscape-fcose";
-import { loadResult, saveResult } from "./cache";
+import { clearLegacy, loadResult, saveResult } from "./cache";
 import { packAround, stretchToAspect } from "./fill";
+import { edgePanel, foldedPanel, ideaPanel, searchIdeas, type Panel } from "./panels";
+import { closePopup, showPopup } from "./popup";
 import type { GraphPayload } from "./types";
 import { buildView, DEFAULT_MIN_EDGE_WEIGHT, type GraphView } from "./view_model";
 
@@ -117,25 +120,38 @@ export const ThreadGraph = {
     });
     this.resizeObserver.observe(canvas);
 
+    const open = (panel: Panel | null | undefined) => {
+      if (panel) showPopup(this.el, panel, { onOpenIdea: (id) => open(this.payload && ideaPanel(this.payload, id)) });
+    };
+
     this.cy.on("tap", "node", (event) => {
+      if (!this.payload) return;
       const data = event.target.data();
-      if (data.kind === "idea") this.pushEvent("open_idea", { id: data.ideaId });
-      else this.pushEvent("open_folded", { under: data.under });
+      open(data.kind === "idea" ? ideaPanel(this.payload, data.ideaId) : foldedPanel(this.payload, data.under));
     });
 
     this.cy.on("tap", "edge", (event) => {
+      if (!this.payload) return;
       const data = event.target.data();
-      if (data.type === "folded") this.pushEvent("open_folded", { under: data.under });
-      else this.pushEvent("open_edge", { from: data.fromIdea, to: data.toIdea });
+      open(data.type === "folded" ? foldedPanel(this.payload, data.under) : edgePanel(this.payload, data.fromIdea, data.toIdea));
     });
 
     this.cy.on("mouseover", "node", (event) => (canvas.title = event.target.data("hoverTitle")));
     this.cy.on("mouseout", "node", () => (canvas.title = ""));
 
-    this.handleEvent("graph:update", (payload: GraphPayload) => {
-      const first = !this.payload;
+    const show = (payload: GraphPayload) => {
+      // A different thread starts from a clean slate, not the old positions.
+      if (this.payload && this.payload.thread.id !== payload.thread.id) {
+        this.cy?.elements().remove();
+        closePopup();
+      }
+      const first = !this.payload || this.payload.thread.id !== payload.thread.id;
       this.payload = payload;
       this.render(first || payload.final);
+    };
+
+    this.handleEvent("graph:update", (payload: GraphPayload) => {
+      show(payload);
       if (payload.final) saveResult(payload);
     });
 
@@ -144,8 +160,8 @@ export const ThreadGraph = {
       this.render(false);
     });
 
-    this.handleEvent("graph:highlight", ({ ids }: { ids: number[] }) => {
-      const wanted = new Set(ids);
+    this.handleEvent("graph:search", ({ q }: { q: string }) => {
+      const wanted = new Set(this.payload ? searchIdeas(this.payload, q) : []);
       this.cy?.nodes().forEach((node) => {
         node.toggleClass("match", wanted.has(node.data("ideaId")));
       });
@@ -153,9 +169,17 @@ export const ThreadGraph = {
 
     this.handleEvent("graph:reset", () => this.cy && fitCapped(this.cy));
 
-    this.handleEvent("cache:lookup", ({ key }: { key: string }) => {
-      const cached = loadResult(key);
-      this.pushEvent("cache_result", { payload: cached?.payload ?? null });
+    // A saved result is drawn straight from the browser's store; the server only
+    // hears that it was found, plus the thread header it shows.
+    clearLegacy();
+    this.handleEvent("cache:lookup", async ({ platform, id }: { platform: string; id: string }) => {
+      const cached = await loadResult(platform, id);
+      if (cached) {
+        show(cached.payload);
+        this.pushEvent("cache_result", { found: true, thread: cached.payload.thread });
+      } else {
+        this.pushEvent("cache_result", { found: false });
+      }
     });
   },
 
@@ -185,6 +209,7 @@ export const ThreadGraph = {
   },
 
   destroyed(this: GraphHook) {
+    closePopup();
     this.resizeObserver?.disconnect();
     this.cy?.destroy();
   },

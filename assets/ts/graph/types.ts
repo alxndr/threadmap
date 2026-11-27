@@ -29,6 +29,21 @@ export interface FoldedPayload {
   comments: number;
 }
 
+// What the popups show. Sent only with the final payload; the browser keeps it
+// and the server keeps nothing after a run (ADR 0009).
+export interface CommentDetails {
+  author: string | null; // null when the account was deleted
+  createdAt: string | null;
+  permalink: string;
+  text: string; // the author's own words, never text they quoted
+}
+
+export interface PanelDetails {
+  comments: Record<string, CommentDetails>;
+  ideas: Record<string, { memberIds: string[]; keyPoints: { commentId: string; text: string }[] }>;
+  replyPairs: Record<string, [string, string][]>; // "from->to" => [[reply, parent], ...]
+}
+
 export interface GraphPayload {
   thread: {
     id: string;
@@ -44,4 +59,5 @@ export interface GraphPayload {
   edges: EdgePayload[];
   folded: FoldedPayload[];
   final: boolean; // false while waves are still running
+  details?: PanelDetails; // present on the final payload only
 }

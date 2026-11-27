@@ -5,6 +5,7 @@
 @import "phoenix-colocated/thread_map/colocated.css";
 @source "../css";
 @source "../js";
+@source "../ts";
 @source "../../lib/thread_map_web";
 /* Required for Tailwind to automatically pick up changes in colocated CSS files in dev */
 @source "../../_build/dev/phoenix-colocated/thread_map/*/";

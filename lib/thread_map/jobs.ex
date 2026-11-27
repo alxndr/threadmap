@@ -14,9 +14,9 @@ defmodule ThreadMap.Jobs do
     * `{:cleanup_done, payload}`
     * `{:failed, reason}`
 
-  Finished results are kept in memory for #{div(3_600_000, 60_000)} minutes so the detail
-  panel can load members and key points. Nothing is written to disk
-  (ADR 0002).
+  Nothing is kept after a run: the final payload carries everything the
+  browser's popups need, and the browser stores it (ADR 0009). Nothing is
+  written to disk (ADR 0002).
   """
 
   use GenServer
@@ -25,9 +25,6 @@ defmodule ThreadMap.Jobs do
 
   alias ThreadMap.{Pipeline, Tree}
 
-  @results :thread_map_job_results
-  # placeholder: how long a finished result stays available to the detail panel
-  @result_ttl_ms 3_600_000
   # PRD F1: threads up to 10,000 comments
   @default_budget 10_000
 
@@ -51,27 +48,11 @@ defmodule ThreadMap.Jobs do
     GenServer.call(server, {:submit, story_id, opts, self()})
   end
 
-  @doc "The finished `{thread, graph}` for a job, if still held."
-  def result(job_id) do
-    case :ets.lookup(@results, job_id) do
-      [{^job_id, thread, graph, _finished_at}] -> {:ok, thread, graph}
-      [] -> :error
-    end
-  end
-
   @impl true
-  def init(_opts) do
-    if :ets.whereis(@results) == :undefined do
-      :ets.new(@results, [:named_table, :public, :set, read_concurrency: true])
-    end
-
-    {:ok, %{running: nil, queue: :queue.new()}}
-  end
+  def init(_opts), do: {:ok, %{running: nil, queue: :queue.new()}}
 
   @impl true
   def handle_call({:submit, story_id, opts, submitter}, _from, state) do
-    purge_expired()
-
     job = %{
       id: Keyword.get_lazy(opts, :job_id, &new_id/0),
       story_id: story_id,
@@ -144,13 +125,7 @@ defmodule ThreadMap.Jobs do
           |> Keyword.get(:pipeline_opts, [])
           |> Keyword.put(:notify, &broadcast(job.id, &1))
 
-        graph = Pipeline.analyze(thread, pipeline_opts)
-
-        :ets.insert(
-          @results,
-          {job.id, Pipeline.mark_quotes(thread), graph, System.monotonic_time(:millisecond)}
-        )
-
+        Pipeline.analyze(thread, pipeline_opts)
         :ok
 
       {:error, reason} ->
@@ -161,11 +136,6 @@ defmodule ThreadMap.Jobs do
 
   defp broadcast(job_id, message),
     do: Phoenix.PubSub.broadcast(ThreadMap.PubSub, topic(job_id), message)
-
-  defp purge_expired do
-    cutoff = System.monotonic_time(:millisecond) - @result_ttl_ms
-    :ets.select_delete(@results, [{{:_, :_, :_, :"$1"}, [{:<, :"$1", cutoff}], [true]}])
-  end
 
   @doc "A fresh, unguessable job ID."
   def new_id, do: 12 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)

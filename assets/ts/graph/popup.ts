@@ -1,0 +1,162 @@
+// Puts a panel (panels.ts) on screen as a modal popup: a bottom sheet on phones,
+// a centred card on larger screens. Every string from comments is set with
+// textContent, never as HTML, and links are made only from http(s) addresses,
+// so a comment's own markup can only ever show as text.
+
+import type { EdgePanel, FoldedPanel, IdeaPanel, Panel } from "./panels";
+
+interface Handlers {
+  onOpenIdea: (ideaId: number) => void;
+}
+
+let current: { root: HTMLElement; onKey: (event: KeyboardEvent) => void } | null = null;
+let titleCounter = 0;
+
+export function closePopup() {
+  if (!current) return;
+  document.removeEventListener("keydown", current.onKey);
+  current.root.remove();
+  current = null;
+}
+
+export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
+  closePopup();
+
+  const titleId = `popup-title-${++titleCounter}`;
+  const root = el("div", "fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6");
+  const backdrop = el("div", "absolute inset-0 bg-black/50");
+  backdrop.dataset.backdrop = "";
+  backdrop.setAttribute("aria-hidden", "true");
+  backdrop.addEventListener("click", closePopup);
+
+  const dialog = el(
+    "div",
+    "relative w-full max-h-[85vh] overflow-y-auto rounded-t-box bg-base-100 p-5 shadow-xl sm:max-w-xl sm:rounded-box",
+  );
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", titleId);
+
+  const close = el("button", "btn btn-sm btn-circle btn-ghost absolute right-3 top-3", "✕");
+  close.setAttribute("type", "button");
+  close.setAttribute("aria-label", "Close");
+  close.addEventListener("click", closePopup);
+
+  const body = el("div", "pr-8 space-y-4 text-sm");
+  if (panel.kind === "idea") renderIdea(body, panel, titleId);
+  else if (panel.kind === "edge") renderEdge(body, panel, titleId);
+  else renderFolded(body, panel, titleId, handlers);
+
+  dialog.append(close, body);
+  root.append(backdrop, dialog);
+  host.appendChild(root);
+
+  const onKey = (event: KeyboardEvent) => {
+    if (event.key === "Escape") closePopup();
+  };
+  document.addEventListener("keydown", onKey);
+  current = { root, onKey };
+  close.focus();
+}
+
+function renderIdea(body: HTMLElement, panel: IdeaPanel, titleId: string) {
+  const header = el("div");
+  header.append(title(panel.title, titleId), el("p", "text-base-content/70", panel.countsLine));
+  if (panel.repliesToDeleted) header.append(el("p", "text-base-content/70", panel.repliesToDeleted));
+  body.append(header);
+
+  // Key points stand in for a written summary: verbatim sentences Jev judged
+  // to make this idea's point, each linked to its comment (ADR 0007).
+  const keyPoints = section("Key points, in commenters' own words");
+  if (panel.keyPointsNote) keyPoints.append(el("p", "text-base-content/60", panel.keyPointsNote));
+  const list = el("ul", "space-y-2");
+  for (const point of panel.keyPoints) {
+    const item = el("li", "border-l-2 border-base-300 pl-2", `“${point.text}” `);
+    item.append(link(point.author, point.permalink, "link text-base-content/70"));
+    list.append(item);
+  }
+  keyPoints.append(list);
+  body.append(keyPoints);
+
+  if (panel.connections.length > 0) {
+    const connections = section("Connections");
+    for (const line of panel.connections) connections.append(el("p", "", line));
+    body.append(connections);
+  }
+
+  if (panel.members.length > 0) {
+    const details = el("details");
+    details.append(el("summary", "cursor-pointer font-semibold", panel.membersTitle));
+    const members = el("ul", "mt-2 space-y-2");
+    for (const member of panel.members) {
+      const item = el("li");
+      item.append(link(member.author, member.permalink, "link"));
+      if (member.time) item.append(" ", el("span", "text-base-content/60", member.time));
+      item.append(el("p", "line-clamp-3 text-base-content/80", member.text));
+      members.append(item);
+    }
+    details.append(members);
+    body.append(details);
+  }
+}
+
+function renderEdge(body: HTMLElement, panel: EdgePanel, titleId: string) {
+  body.append(title(panel.title, titleId));
+  for (const direction of panel.directions) {
+    const block = el("div", "space-y-2");
+    block.append(el("h3", "font-semibold leading-snug", direction.heading), el("p", "", direction.breakdown));
+    if (direction.pairs.length > 0) {
+      const pairs = el("ul", "space-y-1");
+      for (const pair of direction.pairs) {
+        const item = el("li");
+        item.append(link(pair.reply.author, pair.reply.permalink, "link"), " replying to ", link(pair.parent.author, pair.parent.permalink, "link"));
+        pairs.append(item);
+      }
+      block.append(pairs);
+    }
+    body.append(block);
+  }
+}
+
+function renderFolded(body: HTMLElement, panel: FoldedPanel, titleId: string, handlers: Handlers) {
+  body.append(title(panel.title, titleId), el("p", "text-base-content/70", panel.countsLine));
+  const list = el("ul", "space-y-1");
+  for (const idea of panel.ideas) {
+    const item = el("li");
+    const open = el("button", "link link-hover text-left", idea.label);
+    open.setAttribute("type", "button");
+    open.dataset.ideaId = String(idea.id);
+    open.addEventListener("click", () => handlers.onOpenIdea(idea.id));
+    item.append(open, " ", el("span", "text-base-content/60", idea.counts));
+    list.append(item);
+  }
+  body.append(list);
+}
+
+function title(text: string, id: string) {
+  const heading = el("h2", "text-lg font-semibold leading-snug", text);
+  heading.id = id;
+  return heading;
+}
+
+function section(heading: string) {
+  const block = el("div", "space-y-1");
+  block.append(el("h3", "font-semibold", heading));
+  return block;
+}
+
+function link(text: string, href: string, className: string): HTMLElement {
+  if (!/^https?:\/\//i.test(href)) return el("span", "", text);
+  const anchor = el("a", className, text) as HTMLAnchorElement;
+  anchor.href = href;
+  anchor.target = "_blank";
+  anchor.rel = "noopener";
+  return anchor;
+}
+
+function el(tag: string, className = "", text?: string): HTMLElement {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}

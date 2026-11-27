@@ -1,0 +1,85 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { FoldedPanel, IdeaPanel } from "./panels";
+import { closePopup, showPopup } from "./popup";
+
+const idea: IdeaPanel = {
+  kind: "idea",
+  title: "Remote work hurts mentoring.",
+  countsLine: "2 people across 3 comments",
+  repliesToDeleted: null,
+  keyPoints: [{ text: "<img src=x onerror=alert(1)> Juniors stall.", author: "alice", permalink: "https://hn/c1" }],
+  keyPointsNote: null,
+  connections: ["Rebutted by: Docs fix it, 4 replies"],
+  membersTitle: "The comment",
+  members: [{ author: "mallory", time: "", permalink: "javascript:alert(1)", text: "<script>alert(1)</script>" }],
+};
+
+afterEach(() => {
+  closePopup();
+  document.body.innerHTML = "";
+});
+
+const host = () => {
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  return el;
+};
+
+describe("popup", () => {
+  it("is a labelled modal dialog showing the panel's text", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    const dialog = document.querySelector("[role=dialog]")!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)!.textContent).toBe("Remote work hurts mentoring.");
+    expect(dialog.textContent).toContain("Rebutted by: Docs fix it, 4 replies");
+  });
+
+  it("shows comment text as text, never as markup", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector("script")).toBeNull();
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("<script>alert(1)</script>");
+  });
+
+  it("only links to http(s) addresses", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    const hrefs = [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(hrefs).toContain("https://hn/c1");
+    expect(hrefs.some((href) => href?.startsWith("javascript:"))).toBe(false);
+  });
+
+  it("closes with the close button, Escape, or a click on the backdrop", () => {
+    for (const close of [
+      () => (document.querySelector("button[aria-label=Close]") as HTMLButtonElement).click(),
+      () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
+      () => (document.querySelector("[data-backdrop]") as HTMLElement).click(),
+    ]) {
+      showPopup(host(), idea, { onOpenIdea: () => {} });
+      expect(document.querySelector("[role=dialog]")).not.toBeNull();
+      close();
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+    }
+  });
+
+  it("opening another popup replaces the first", () => {
+    const el = host();
+    showPopup(el, idea, { onOpenIdea: () => {} });
+    showPopup(el, { ...idea, title: "Second" }, { onOpenIdea: () => {} });
+    expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("Second");
+  });
+
+  it("a folded group's ideas open their own popup", () => {
+    const folded: FoldedPanel = {
+      kind: "folded",
+      title: "Unconnected ideas",
+      countsLine: "1 person across 1 comment",
+      ideas: [{ id: 3, label: "Offices cost too much.", counts: "1 / 1" }],
+    };
+    const onOpenIdea = vi.fn();
+    showPopup(host(), folded, { onOpenIdea });
+    (document.querySelector("[data-idea-id='3']") as HTMLButtonElement).click();
+    expect(onOpenIdea).toHaveBeenCalledWith(3);
+  });
+});

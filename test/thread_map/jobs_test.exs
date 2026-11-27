@@ -2,7 +2,7 @@ defmodule ThreadMap.JobsTest do
   # Uses the application's single Jobs queue.
   use ExUnit.Case, async: false
 
-  alias ThreadMap.{Details, Factory, Jobs}
+  alias ThreadMap.{Factory, Jobs}
   alias ThreadMap.Fakes.Scripted
 
   setup do
@@ -41,11 +41,11 @@ defmodule ThreadMap.JobsTest do
     assert_receive {:fetched, 3}
     assert_receive {:wave_done, 0, %{"final" => false}}
     assert_receive {:wave_done, 1, _}
-    assert_receive {:cleanup_done, %{"final" => true, "ideas" => ideas}}
+    assert_receive {:cleanup_done, %{"final" => true, "ideas" => ideas, "details" => details}}
     assert length(ideas) == 3
-
-    assert {:ok, _thread, graph} = wait_for_result(job_id)
-    assert length(graph.ideas) == 3
+    # the popups' data travels with the result
+    assert map_size(details["comments"]) == 3
+    _ = job_id
   end
 
   test "a second job queues behind the first and reports its position", %{thread: thread} do
@@ -68,41 +68,11 @@ defmodule ThreadMap.JobsTest do
     send(running, :go)
 
     assert_receive {:cleanup_done, _}, 2_000
-    assert {:ok, _, _} = wait_for_result(second)
+    _ = second
   end
 
   test "a failed fetch broadcasts the reason", %{thread: thread} do
     {_job_id, _} = submit(thread, fetch: fn _ -> {:error, :not_found} end)
     assert_receive {:failed, :not_found}
-  end
-
-  test "details load members and verified key points", %{thread: thread} do
-    {job_id, _} = submit(thread)
-    assert_receive {:cleanup_done, _}
-    {:ok, _thread, graph} = wait_for_result(job_id)
-    idea = Enum.find(graph.ideas, &(&1.claim == "Remote work hurts mentoring."))
-
-    assert {:ok, %{members: [%{author: "alice", permalink: permalink}]}} =
-             Details.members(job_id, idea.id)
-
-    assert permalink =~ "c1"
-
-    assert {:ok, excerpts} = Details.excerpts(job_id, idea.id)
-
-    assert Enum.map(excerpts, & &1.text) |> Enum.sort() == [
-             "It really does.",
-             "Remote work hurts mentoring."
-           ]
-  end
-
-  defp wait_for_result(job_id, attempts \\ 50) do
-    case Jobs.result(job_id) do
-      :error when attempts > 0 ->
-        Process.sleep(10)
-        wait_for_result(job_id, attempts - 1)
-
-      result ->
-        result
-    end
   end
 end

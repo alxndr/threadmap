@@ -12,7 +12,20 @@ defmodule ThreadMap.Pipeline do
 
   require Logger
 
-  alias ThreadMap.{Counts, Edges, Fold, Matching, Models, Payload, Quotes, Reconcile, Tree, Waves}
+  alias ThreadMap.{
+    Counts,
+    Edges,
+    Fold,
+    Matching,
+    Models,
+    PanelData,
+    Payload,
+    Quotes,
+    Reconcile,
+    Tree,
+    Waves
+  }
+
   alias ThreadMap.Models.Context
   alias ThreadMap.Types.{Graph, Thread}
 
@@ -57,7 +70,15 @@ defmodule ThreadMap.Pipeline do
 
     state = cleanup(thread, state, models)
     graph = graph(thread, state)
-    notify.({:cleanup_done, Payload.build(thread, graph, true)})
+
+    # The final payload also carries everything the popups need, so the
+    # browser holds it and the server keeps nothing after the run (ADR 0009).
+    payload =
+      thread
+      |> Payload.build(graph, true)
+      |> Map.put("details", PanelData.build(thread, graph, models))
+
+    notify.({:cleanup_done, payload})
     graph
   end
 

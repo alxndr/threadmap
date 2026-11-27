@@ -1,15 +1,16 @@
 defmodule ThreadMapWeb.ThreadLive do
   @moduledoc """
   The whole ThreadMap flow on one page: URL input, a Confirm step, progress
-  while waves run, and the graph with a detail panel. The graph itself is drawn
-  by the `ThreadGraph` TypeScript hook from payloads pushed after every wave.
+  while waves run, and the graph. The `ThreadGraph` TypeScript hook draws the
+  graph from payloads pushed after every wave and, from the final payload,
+  renders the popups, search and highlighting in the browser; the server keeps
+  nothing after a run (ADR 0009).
   """
 
   use ThreadMapWeb, :live_view
 
-  alias ThreadMap.{Details, Jobs}
+  alias ThreadMap.Jobs
   alias ThreadMap.Sources.HackerNews
-  alias ThreadMap.Types.Idea
 
   # PRD F1/F3: threads up to 10,000 comments are analyzed whole by default
   @max_budget 10_000
@@ -36,7 +37,6 @@ defmodule ThreadMapWeb.ThreadLive do
        progress: [],
        queue_position: nil,
        payload: nil,
-       panel: nil,
        min_weight: 2,
        hidden_edges: 0,
        search: "",
@@ -67,14 +67,13 @@ defmodule ThreadMapWeb.ThreadLive do
   def handle_event("try_example", %{"id" => story_id}, socket),
     do: {:noreply, begin_lookup(socket, story_id)}
 
-  # The browser answers the cache lookup: a cached final result skips Confirm.
-  def handle_event("cache_result", %{"payload" => nil}, socket), do: {:noreply, validate(socket)}
+  # The browser answers the cache lookup. A cached result skips Confirm: the
+  # hook draws it straight from the browser's store and sends only its header.
+  def handle_event("cache_result", %{"found" => false}, socket), do: {:noreply, validate(socket)}
 
-  def handle_event("cache_result", %{"payload" => payload}, socket) do
+  def handle_event("cache_result", %{"found" => true, "thread" => thread}, socket) do
     {:noreply,
-     socket
-     |> assign(stage: :cached, payload: payload, page_title: payload["thread"]["title"])
-     |> push_event("graph:update", payload)}
+     assign(socket, stage: :cached, payload: thread_header(thread), page_title: thread["title"])}
   end
 
   def handle_event("refresh", _params, socket), do: {:noreply, validate(socket)}
@@ -95,8 +94,7 @@ defmodule ThreadMapWeb.ThreadLive do
        budget: budget,
        queue_position: if(position > 0, do: position),
        progress: [],
-       payload: nil,
-       panel: nil
+       payload: nil
      )}
   end
 
@@ -104,7 +102,7 @@ defmodule ThreadMapWeb.ThreadLive do
     {:noreply,
      socket
      |> unsubscribe()
-     |> assign(stage: :input, story_id: nil, payload: nil, panel: nil, error: nil)}
+     |> assign(stage: :input, story_id: nil, payload: nil, error: nil)}
   end
 
   # -- Graph interaction ------------------------------------------------------
@@ -119,52 +117,18 @@ defmodule ThreadMapWeb.ThreadLive do
      socket |> assign(min_weight: value) |> push_event("graph:min_weight", %{value: value})}
   end
 
+  # The browser holds the comments, so it does the searching.
   def handle_event("search", %{"q" => query}, socket) do
-    {:noreply,
-     socket
-     |> assign(search: query)
-     |> push_event("graph:highlight", %{ids: search(socket, query)})}
+    {:noreply, socket |> assign(search: query) |> push_event("graph:search", %{q: query})}
   end
 
   def handle_event("reset_view", _params, socket) do
     {:noreply,
      socket
      |> assign(search: "")
-     |> push_event("graph:highlight", %{ids: []})
+     |> push_event("graph:search", %{q: ""})
      |> push_event("graph:reset", %{})}
   end
-
-  def handle_event("open_idea", %{"id" => idea_id}, socket) do
-    idea_id = to_integer(idea_id)
-
-    case socket.assigns.job_id && Details.members(socket.assigns.job_id, idea_id) do
-      {:ok, details} ->
-        job_id = socket.assigns.job_id
-
-        {:noreply,
-         socket
-         |> assign(panel: {:idea, Map.put(details, :excerpts, :loading)})
-         |> start_async(:excerpts, fn -> {idea_id, Details.excerpts(job_id, idea_id)} end)}
-
-      _ ->
-        # A result from the browser cache: the server no longer holds its comments.
-        {:noreply, assign(socket, panel: {:cached_idea, payload_idea(socket, idea_id)})}
-    end
-  end
-
-  def handle_event("open_edge", %{"from" => from, "to" => to}, socket) do
-    {:noreply,
-     assign(socket, panel: {:edge, edge_details(socket, to_integer(from), to_integer(to))})}
-  end
-
-  def handle_event("open_folded", %{"under" => under}, socket) do
-    entry =
-      Enum.find(socket.assigns.payload["folded"], &(to_string(&1["under"]) == to_string(under)))
-
-    {:noreply, assign(socket, panel: if(entry, do: {:folded, entry}))}
-  end
-
-  def handle_event("close_panel", _params, socket), do: {:noreply, assign(socket, panel: nil)}
 
   # -- Async results ----------------------------------------------------------
 
@@ -184,22 +148,6 @@ defmodule ThreadMapWeb.ThreadLive do
 
   def handle_async(:summary_lookup, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, stage: :input, error: lookup_error(:unavailable))}
-
-  def handle_async(key, {:ok, {idea_id, result}}, socket) when key in [:excerpts] do
-    case socket.assigns.panel do
-      {:idea, %{idea: %{id: ^idea_id}} = details} ->
-        value =
-          case result do
-            {:ok, value} -> value
-            {:error, _} -> :failed
-          end
-
-        {:noreply, assign(socket, panel: {:idea, Map.put(details, key, value)})}
-
-      _ ->
-        {:noreply, socket}
-    end
-  end
 
   def handle_async(_key, _result, socket), do: {:noreply, socket}
 
@@ -225,7 +173,7 @@ defmodule ThreadMapWeb.ThreadLive do
 
     {:noreply,
      socket
-     |> assign(payload: payload)
+     |> assign(payload: thread_header(payload["thread"]))
      |> add_progress("#{label}: #{ideas} #{plural(ideas, "idea", "ideas")} so far")
      |> push_event("graph:update", payload)}
   end
@@ -235,7 +183,7 @@ defmodule ThreadMapWeb.ThreadLive do
 
     {:noreply,
      socket
-     |> assign(stage: :done, payload: payload)
+     |> assign(stage: :done, payload: thread_header(payload["thread"]))
      |> add_progress(
        "Merged duplicates and wrote labels: #{ideas} #{plural(ideas, "idea", "ideas")}"
      )
@@ -256,17 +204,16 @@ defmodule ThreadMapWeb.ThreadLive do
       story_id: story_id,
       error: nil,
       payload: nil,
-      panel: nil,
       job_id: nil
     )
-    |> push_event("cache:lookup", %{key: "threadmap:v1:hacker_news:#{story_id}"})
+    |> push_event("cache:lookup", %{platform: "hacker_news", id: story_id})
   end
 
   defp validate(socket) do
     story_id = socket.assigns.story_id
 
     socket
-    |> assign(stage: :validating, panel: nil)
+    |> assign(stage: :validating)
     |> start_async(:summary_lookup, fn -> HackerNews.summary(story_id) end)
   end
 
@@ -277,6 +224,10 @@ defmodule ThreadMapWeb.ThreadLive do
 
   defp unsubscribe(socket), do: socket
 
+  # Only the thread header is kept in the LiveView's state; the payload itself,
+  # comment text included, goes straight to the browser (ADR 0009).
+  defp thread_header(thread), do: %{"thread" => thread}
+
   defp add_progress(socket, line), do: assign(socket, progress: socket.assigns.progress ++ [line])
 
   defp parse_budget(value, default) do
@@ -285,9 +236,6 @@ defmodule ThreadMapWeb.ThreadLive do
       _ -> default
     end
   end
-
-  defp to_integer(value) when is_integer(value), do: value
-  defp to_integer(value), do: String.to_integer(to_string(value))
 
   defp plural(1, singular, _plural), do: singular
   defp plural(_n, _singular, plural), do: plural
@@ -302,69 +250,7 @@ defmodule ThreadMapWeb.ThreadLive do
   defp failure_message(:crashed), do: "The analysis stopped unexpectedly. Try again."
   defp failure_message(reason), do: lookup_error(reason)
 
-  defp payload_idea(socket, idea_id),
-    do: Enum.find(socket.assigns.payload["ideas"], &(&1["id"] == idea_id))
-
-  defp edge_details(socket, from, to) do
-    labels = Map.new(socket.assigns.payload["ideas"], &{&1["id"], &1["label"]})
-
-    directions =
-      case socket.assigns.job_id && Jobs.result(socket.assigns.job_id) do
-        {:ok, thread, graph} ->
-          for edge <- graph.edges, {edge.from, edge.to} in [{from, to}, {to, from}] do
-            %{
-              from: edge.from,
-              to: edge.to,
-              by_type: Map.new(edge.by_type, fn {k, v} -> {to_string(k), v} end),
-              pairs:
-                for {reply_id, parent_id} <- Enum.take(edge.reply_pairs, 50) do
-                  %{reply: thread.comments[reply_id], parent: thread.comments[parent_id]}
-                end
-            }
-          end
-
-        _ ->
-          for edge <- socket.assigns.payload["edges"],
-              {edge["from"], edge["to"]} in [{from, to}, {to, from}] do
-            %{from: edge["from"], to: edge["to"], by_type: edge["byType"], pairs: []}
-          end
-      end
-
-    %{labels: labels, directions: directions}
-  end
-
-  defp search(_socket, query) when byte_size(query) < 2, do: []
-
-  defp search(socket, query) do
-    needle = String.downcase(query)
-    contains? = fn text -> is_binary(text) and String.contains?(String.downcase(text), needle) end
-
-    case socket.assigns.job_id && Jobs.result(socket.assigns.job_id) do
-      {:ok, thread, graph} ->
-        for idea <- graph.ideas,
-            contains?.(Idea.display_text(idea)) or
-              Enum.any?(idea.comment_ids, &contains?.(thread.comments[&1].own_text)),
-            do: idea.id
-
-      _ ->
-        for idea <- (socket.assigns.payload || %{})["ideas"] || [],
-            contains?.(idea["label"]),
-            do: idea["id"]
-    end
-  end
-
-  def breakdown(by_type) do
-    names = %{"rebuts" => "rebut", "extends" => "extend", "asks" => "ask"}
-
-    ~w(rebuts extends asks)
-    |> Enum.filter(&(Map.get(by_type, &1, 0) > 0))
-    |> Enum.map_join(", ", &"#{by_type[&1]} #{names[&1]}")
-  end
-
   defp fetch_estimate(count), do: max(1, div(count, @fetch_rate_per_second))
-
-  defp format_time(nil), do: ""
-  defp format_time(%DateTime{} = time), do: Calendar.strftime(time, "%Y-%m-%d %H:%M UTC")
 
   # -- Rendering --------------------------------------------------------------
 
@@ -465,7 +351,7 @@ defmodule ThreadMapWeb.ThreadLive do
         </div>
 
         <p :if={@stage == :cached} class="text-sm text-base-content/70">
-          Showing the copy saved in this browser. Refresh to fetch the thread again and load its comments.
+          Showing the copy saved in this browser. Refresh to fetch the thread again.
         </p>
         <p :if={@queue_position} id="queue-position" class="text-sm">
           Waiting for {@queue_position} {plural(@queue_position, "analysis", "analyses")} ahead of this one.
@@ -527,7 +413,8 @@ defmodule ThreadMapWeb.ThreadLive do
 
       <%!-- Visibility is toggled on this wrapper, not on the hook element:
            LiveView patches only data-* attributes of a phx-update="ignore"
-           element, so a class there would never change after mount. --%>
+           element, so a class there would never change after mount.
+           Clicking a circle opens a popup the hook renders inside it. --%>
       <div
         id="graph-frame"
         class={["rounded-box border border-base-300", @payload == nil && "hidden"]}
@@ -536,222 +423,7 @@ defmodule ThreadMapWeb.ThreadLive do
           <div data-canvas class="h-[70vh] w-full"></div>
         </div>
       </div>
-
-      <%!-- Clicking or tapping a circle opens its details in this popup. --%>
-      <div
-        :if={@panel}
-        id="detail-popup"
-        class="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
-        phx-window-keydown="close_panel"
-        phx-key="Escape"
-      >
-        <div class="absolute inset-0 bg-black/50" phx-click="close_panel" aria-hidden="true"></div>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="panel-title"
-          class="relative w-full max-h-[85vh] overflow-y-auto rounded-t-box bg-base-100 p-5 shadow-xl sm:max-w-xl sm:rounded-box"
-        >
-          <button
-            type="button"
-            phx-click="close_panel"
-            phx-mounted={JS.focus()}
-            class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3"
-            aria-label="Close"
-          >
-            <.icon name="hero-x-mark" class="size-5" />
-          </button>
-          <div class="pr-8">
-            <.idea_panel
-              :if={match?({:idea, _}, @panel)}
-              details={elem(@panel, 1)}
-              payload={@payload}
-            />
-            <.cached_idea_panel :if={match?({:cached_idea, _}, @panel)} idea={elem(@panel, 1)} />
-            <.edge_panel :if={match?({:edge, _}, @panel)} details={elem(@panel, 1)} />
-            <.folded_panel
-              :if={match?({:folded, _}, @panel)}
-              entry={elem(@panel, 1)}
-              payload={@payload}
-            />
-          </div>
-        </div>
-      </div>
     </Layouts.app>
-    """
-  end
-
-  attr :details, :map, required: true
-  attr :payload, :map, required: true
-
-  defp idea_panel(assigns) do
-    idea = assigns.details.idea
-    counts = Enum.find(assigns.payload["ideas"], &(&1["id"] == idea.id)) || %{}
-    total = assigns.payload["thread"]["totalComments"]
-    assigns = assign(assigns, idea: idea, counts: counts, total: total)
-
-    ~H"""
-    <div class="space-y-4" id={"idea-#{@idea.id}"}>
-      <div>
-        <h2 id="panel-title" class="text-lg font-semibold leading-snug">
-          {Idea.display_text(@idea)}
-        </h2>
-        <p class="text-sm text-base-content/70">
-          {@counts["people"]} {plural(@counts["people"] || 0, "person", "people")} across {@counts[
-            "comments"
-          ]} {plural(@counts["comments"] || 0, "comment", "comments")}<span :if={@total > 0}>, {Float.round(
-            100 * (@counts["comments"] || 0) / @total,
-            1
-          )}% of the thread</span>
-          <span :if={(@counts["repliesToDeleted"] || 0) > 0}>· {@counts["repliesToDeleted"]} replies to deleted comments</span>
-        </p>
-      </div>
-
-      <%!-- Key points stand in for a written summary: verbatim sentences that
-           Jev judged to make this idea's point, each linked to its comment (ADR 0007). --%>
-      <div id="key-points">
-        <h3 class="text-sm font-semibold">Key points, in commenters' own words</h3>
-        <p :if={@details.excerpts == :loading} class="text-sm text-base-content/60">
-          Choosing key points...
-        </p>
-        <p :if={@details.excerpts == :failed} class="text-sm text-base-content/60">
-          Key points couldn't be chosen right now.
-        </p>
-        <p :if={@details.excerpts == []} class="text-sm text-base-content/60">
-          No sentence clearly states this idea on its own; see the comments below.
-        </p>
-        <ul :if={is_list(@details.excerpts)} class="space-y-2">
-          <li :for={excerpt <- @details.excerpts} class="text-sm border-l-2 border-base-300 pl-2">
-            "{excerpt.text}"
-            <a
-              href={excerpt.permalink}
-              target="_blank"
-              rel="noopener"
-              class="link text-base-content/70"
-            >{excerpt.author || "[deleted]"}</a>
-          </li>
-        </ul>
-      </div>
-
-      <div
-        :if={@details.edges.incoming != [] or @details.edges.outgoing != []}
-        class="text-sm space-y-1"
-      >
-        <h3 class="font-semibold">Connections</h3>
-        <p :for={edge <- @details.edges.incoming}>
-          {relation_in(edge.type)}: {Idea.display_text(@details.ideas_by_id[edge.from])}, {edge.reply_count} {plural(
-            edge.reply_count,
-            "reply",
-            "replies"
-          )}
-        </p>
-        <p :for={edge <- @details.edges.outgoing}>
-          {relation_out(edge.type)}: {Idea.display_text(@details.ideas_by_id[edge.to])}, {edge.reply_count} {plural(
-            edge.reply_count,
-            "reply",
-            "replies"
-          )}
-        </p>
-      </div>
-
-      <details class="text-sm">
-        <summary class="cursor-pointer font-semibold">
-          {if length(@details.members) == 1,
-            do: "The comment",
-            else: "All #{length(@details.members)} comments"}
-        </summary>
-        <ul class="mt-2 space-y-2">
-          <li :for={member <- @details.members}>
-            <a href={member.permalink} target="_blank" rel="noopener" class="link">{member.author ||
-              "[deleted]"}</a>
-            <span class="text-base-content/60">{format_time(member.created_at)}</span>
-            <p class="line-clamp-3 text-base-content/80">{member.text}</p>
-          </li>
-        </ul>
-      </details>
-    </div>
-    """
-  end
-
-  defp relation_in(:rebuts), do: "Rebutted by"
-  defp relation_in(:extends), do: "Extended by"
-  defp relation_in(:asks), do: "Questioned by"
-  defp relation_out(:rebuts), do: "Rebuts"
-  defp relation_out(:extends), do: "Extends"
-  defp relation_out(:asks), do: "Asks about"
-
-  attr :idea, :map, required: true
-
-  defp cached_idea_panel(assigns) do
-    ~H"""
-    <div class="space-y-2">
-      <h2 id="panel-title" class="text-lg font-semibold leading-snug">{@idea["label"]}</h2>
-      <p class="text-sm text-base-content/70">
-        {@idea["people"]} people across {@idea["comments"]} comments
-      </p>
-      <p class="text-sm">
-        This copy was saved in your browser. Refresh the thread to load its comments and key points.
-      </p>
-    </div>
-    """
-  end
-
-  attr :details, :map, required: true
-
-  defp edge_panel(assigns) do
-    ~H"""
-    <div class="space-y-4 text-sm">
-      <h2 id="panel-title" class="text-lg font-semibold">Replies between these ideas</h2>
-      <div :for={direction <- @details.directions} class="space-y-2">
-        <h3 class="font-semibold leading-snug">
-          {@details.labels[direction.from]} → {@details.labels[direction.to]}
-        </h3>
-        <p>{breakdown(direction.by_type)}</p>
-        <ul :if={direction.pairs != []} class="space-y-1">
-          <li :for={pair <- direction.pairs}>
-            <a href={pair.reply.permalink} target="_blank" rel="noopener" class="link">{pair.reply.author ||
-              "[deleted]"}</a>
-            replying to
-            <a href={pair.parent.permalink} target="_blank" rel="noopener" class="link">{pair.parent.author ||
-              "[deleted]"}</a>
-          </li>
-        </ul>
-      </div>
-    </div>
-    """
-  end
-
-  attr :entry, :map, required: true
-  attr :payload, :map, required: true
-
-  defp folded_panel(assigns) do
-    ideas = Map.new(assigns.payload["ideas"], &{&1["id"], &1})
-    assigns = assign(assigns, ideas: ideas)
-
-    ~H"""
-    <div class="space-y-2 text-sm">
-      <h2 id="panel-title" class="text-lg font-semibold">
-        {if @entry["under"] == "unconnected",
-          do: "Unconnected ideas",
-          else: "Responses to #{@ideas[@entry["under"]]["label"]}"}
-      </h2>
-      <p class="text-base-content/70">
-        {@entry["people"]} people across {@entry["comments"]} comments
-      </p>
-      <ul class="space-y-1">
-        <li :for={id <- @entry["ideaIds"]}>
-          <button
-            type="button"
-            phx-click="open_idea"
-            phx-value-id={id}
-            class="link link-hover text-left"
-          >
-            {@ideas[id]["label"]}
-          </button>
-          <span class="text-base-content/60">{@ideas[id]["people"]} / {@ideas[id]["comments"]}</span>
-        </li>
-      </ul>
-    </div>
     """
   end
 end

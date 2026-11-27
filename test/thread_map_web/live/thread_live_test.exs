@@ -64,15 +64,6 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     Scripted.allow(view.pid)
   end
 
-  defp run_to_completion(view) do
-    allow(view)
-    render_hook(view, "cache_result", %{"payload" => nil})
-    render_async(view)
-    view |> form("#confirm-form", budget: "10") |> render_submit()
-    assert_push_event(view, "graph:update", %{"final" => true, "ideas" => ideas}, 1_000)
-    ideas
-  end
-
   test "rejects an unsupported URL with a reason", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
@@ -90,9 +81,9 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     |> form("#url-form", thread: %{url: "https://news.ycombinator.com/item?id=100"})
     |> render_submit()
 
-    assert_push_event(view, "cache:lookup", %{key: "threadmap:v1:hacker_news:100"})
+    assert_push_event(view, "cache:lookup", %{platform: "hacker_news", id: "100"})
 
-    render_hook(view, "cache_result", %{"payload" => nil})
+    render_hook(view, "cache_result", %{"found" => false})
     assert render_async(view) =~ "Remote work and juniors"
     assert has_element?(view, "#confirm-form")
 
@@ -114,78 +105,50 @@ defmodule ThreadMapWeb.ThreadLiveTest do
   test "a cached result skips Confirm and opens with a refresh option", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/?id=100")
 
-    payload = %{
-      "thread" => %{
-        "id" => "100",
-        "platform" => "hacker_news",
-        "title" => "Cached thread",
-        "url" => "u",
-        "fetchedAt" => "2026-11-26T12:00:00Z",
-        "totalComments" => 2,
-        "omitted" => 0,
-        "failed" => 0
-      },
-      "ideas" => [
-        %{
-          "id" => 1,
-          "label" => "Remote work hurts mentoring",
-          "people" => 12,
-          "comments" => 19,
-          "repliesToDeleted" => 0,
-          "visible" => true
-        }
-      ],
-      "edges" => [],
-      "folded" => [],
-      "final" => true
+    thread = %{
+      "id" => "100",
+      "platform" => "hacker_news",
+      "title" => "Cached thread",
+      "url" => "u",
+      "fetchedAt" => "2026-11-26T12:00:00Z",
+      "totalComments" => 2,
+      "omitted" => 0,
+      "failed" => 0
     }
 
-    html = render_hook(view, "cache_result", %{"payload" => payload})
+    html = render_hook(view, "cache_result", %{"found" => true, "thread" => thread})
     assert html =~ "Cached thread"
     assert html =~ "Refresh"
     refute has_element?(view, "#confirm-form")
-
-    html = render_hook(view, "open_idea", %{"id" => 1})
-    assert html =~ "12 people across 19 comments"
-    assert html =~ "Refresh the thread to load its comments"
   end
 
-  test "opening a node shows its key points and members", %{conn: conn} do
+  test "keeps only the thread header, not the comments, in server state", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/?id=100")
-    ideas = run_to_completion(view)
+    allow(view)
+    render_hook(view, "cache_result", %{"found" => false})
+    render_async(view)
+    view |> form("#confirm-form", budget: "10") |> render_submit()
+    assert_push_event(view, "graph:update", %{"final" => true}, 1_000)
 
-    mentoring = Enum.find(ideas, &(&1["label"] =~ "mentoring"))
-    render_hook(view, "open_idea", %{"id" => mentoring["id"]})
-    html = render_async(view)
-
-    assert html =~ "Key points, in commenters&#39; own words"
-    assert html =~ "Remote work hurts mentoring."
-    assert html =~ "alice"
-    assert html =~ "https://news.ycombinator.com/item?id=101"
+    state = :sys.get_state(view.pid)
+    assigns = state.socket.assigns
+    assert Map.keys(assigns.payload) == ["thread"]
+    refute inspect(assigns) =~ "Remote work hurts mentoring."
   end
 
-  test "opening an edge lists its type breakdown and reply pairs", %{conn: conn} do
+  test "the final payload carries the popups' data, and search goes to the browser", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/?id=100")
-    ideas = run_to_completion(view)
+    allow(view)
+    render_hook(view, "cache_result", %{"found" => false})
+    render_async(view)
+    view |> form("#confirm-form", budget: "10") |> render_submit()
 
-    mentoring = Enum.find(ideas, &(&1["label"] =~ "mentoring"))
-    juniors = Enum.find(ideas, &(&1["label"] =~ "juniors"))
-    html = render_hook(view, "open_edge", %{"from" => juniors["id"], "to" => mentoring["id"]})
+    assert_push_event(view, "graph:update", %{"final" => true, "details" => details}, 1_000)
+    assert details["comments"]["101"]["author"] == "alice"
+    assert details["comments"]["101"]["permalink"] == "https://news.ycombinator.com/item?id=101"
+    assert Enum.all?(details["ideas"], fn {_id, idea} -> idea["memberIds"] != [] end)
 
-    assert html =~ "1 rebut"
-    assert html =~ "carol"
-  end
-
-  test "clicking a circle opens its details in a popup that closes", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?id=100")
-    ideas = run_to_completion(view)
-    refute has_element?(view, "#detail-popup")
-
-    render_hook(view, "open_idea", %{"id" => hd(ideas)["id"]})
-    assert has_element?(view, "#detail-popup [role=dialog][aria-labelledby=panel-title]")
-    assert has_element?(view, "#detail-popup #panel-title")
-
-    view |> element("#detail-popup button[aria-label=Close]") |> render_click()
-    refute has_element?(view, "#detail-popup")
+    view |> form("#search-form", q: "mentoring") |> render_change()
+    assert_push_event(view, "graph:search", %{q: "mentoring"})
   end
 end

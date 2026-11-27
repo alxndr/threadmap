@@ -57,6 +57,6 @@ TYPESAFE_API_KEY=... mix run eval/jev_probe.exs   # live probes of the Jev quest
 | --- | --- |
 | `lib/thread_map/` | The pipeline, as plain modules with no Phoenix dependency |
 | `lib/thread_map/models/` | Model behaviours and adapters (Jev, OpenAI-compatible embeddings, demo) |
-| `lib/thread_map_web/live/thread_live.ex` | The single-page flow: input, Confirm, progress, graph, detail panel |
-| `assets/ts/graph/` | Graph view model, Cytoscape hook and browser cache |
+| `lib/thread_map_web/live/thread_live.ex` | The single-page flow: input, Confirm, progress; the server keeps nothing after a run (ADR 0009) |
+| `assets/ts/graph/` | Graph view model and layout, Cytoscape hook, popups, search and the IndexedDB cache |
 | `test/support/` | Outline-based tree factory, StreamData generators, scripted model fakes |

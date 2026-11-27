@@ -1,50 +1,65 @@
+import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
-import { cacheKey, loadResult, saveResult } from "./cache";
+import { cacheKey, clearLegacy, indexedDbStore, loadResult, saveResult, type ResultStore } from "./cache";
 import type { GraphPayload } from "./types";
 
-class MemoryStorage {
-  data = new Map<string, string>();
-  get length() { return this.data.size; }
-  clear() { this.data.clear(); }
-  getItem(key: string) { return this.data.get(key) ?? null; }
-  key(index: number) { return [...this.data.keys()][index] ?? null; }
-  removeItem(key: string) { this.data.delete(key); }
-  setItem(key: string, value: string) { this.data.set(key, value); }
-}
-
-class FullStorage extends MemoryStorage {
-  setItem(): void { throw new Error("QuotaExceededError"); }
-}
-
-const payload = (final: boolean): GraphPayload => ({
+const payload = (overrides: Partial<GraphPayload> = {}): GraphPayload => ({
   thread: { id: "8863", platform: "hacker_news", title: "T", url: "u", fetchedAt: "2026-11-26T12:00:00Z",
             totalComments: 1, omitted: 0, failed: 0 },
-  ideas: [], edges: [], folded: [], final,
+  ideas: [], edges: [], folded: [], final: true,
+  details: { comments: { c1: { author: "a", createdAt: null, permalink: "https://hn/c1", text: "words" } }, ideas: {}, replyPairs: {} },
+  ...overrides,
 });
 
-describe("browser cache", () => {
-  it("stores the final payload under threadmap:v1:<platform>:<thread id>", () => {
-    const storage = new MemoryStorage();
-    expect(saveResult(payload(true), storage)).toBe(true);
-    expect(cacheKey("hacker_news", "8863")).toBe("threadmap:v1:hacker_news:8863");
-    expect(loadResult("threadmap:v1:hacker_news:8863", storage)?.fetchedAt).toBe("2026-11-26T12:00:00Z");
+const freshStore = () => indexedDbStore(new IDBFactory())!;
+
+describe("browser cache (IndexedDB)", () => {
+  it("stores the final payload, comments included, under threadmap:v2:<platform>:<thread id>", async () => {
+    const store = freshStore();
+    expect(cacheKey("hacker_news", "8863")).toBe("threadmap:v2:hacker_news:8863");
+    expect(await saveResult(payload(), store)).toBe(true);
+
+    const loaded = await loadResult("hacker_news", "8863", store);
+    expect(loaded?.fetchedAt).toBe("2026-11-26T12:00:00Z");
+    expect(loaded?.payload.details?.comments.c1.text).toBe("words");
   });
 
-  it("never stores a partial payload", () => {
-    const storage = new MemoryStorage();
-    expect(saveResult(payload(false), storage)).toBe(false);
-    expect(storage.length).toBe(0);
+  it("never stores a partial payload or one without popup data", async () => {
+    const store = freshStore();
+    expect(await saveResult(payload({ final: false }), store)).toBe(false);
+    expect(await saveResult(payload({ details: undefined }), store)).toBe(false);
+    expect(await loadResult("hacker_news", "8863", store)).toBeNull();
   });
 
-  it("survives unavailable or full storage", () => {
-    expect(saveResult(payload(true), undefined)).toBe(false);
-    expect(saveResult(payload(true), new FullStorage())).toBe(false);
-    expect(loadResult("missing", undefined)).toBeNull();
+  it("holds a large thread that would not fit in localStorage", async () => {
+    const store = freshStore();
+    const comments: Record<string, { author: string; createdAt: null; permalink: string; text: string }> = {};
+    for (let i = 0; i < 10_000; i++) comments[`c${i}`] = { author: "a", createdAt: null, permalink: "https://hn/x", text: "x".repeat(600) };
+    expect(await saveResult(payload({ details: { comments, ideas: {}, replyPairs: {} } }), store)).toBe(true);
+    expect(Object.keys((await loadResult("hacker_news", "8863", store))!.payload.details!.comments)).toHaveLength(10_000);
   });
 
-  it("ignores corrupt entries", () => {
-    const storage = new MemoryStorage();
-    storage.setItem("k", "{not json");
-    expect(loadResult("k", storage)).toBeNull();
+  it("survives unavailable or failing storage", async () => {
+    expect(indexedDbStore(undefined)).toBeNull();
+    expect(await saveResult(payload(), null)).toBe(false);
+    expect(await loadResult("hacker_news", "8863", null)).toBeNull();
+
+    const broken: ResultStore = {
+      get: () => Promise.reject(new Error("blocked")),
+      put: () => Promise.reject(new Error("quota")),
+    };
+    expect(await saveResult(payload(), broken)).toBe(false);
+    expect(await loadResult("hacker_news", "8863", broken)).toBeNull();
+  });
+
+  it("clears results cached by the previous version, which held no comments", () => {
+    const data = new Map([["threadmap:v1:hacker_news:1", "{}"], ["other", "keep"]]);
+    const storage = {
+      get length() { return data.size; },
+      key: (i: number) => [...data.keys()][i] ?? null,
+      removeItem: (k: string) => void data.delete(k),
+    } as unknown as Storage;
+    clearLegacy(storage);
+    expect([...data.keys()]).toEqual(["other"]);
   });
 });

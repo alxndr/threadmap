@@ -13,4 +13,4 @@ Generate one Phoenix 1.8 application, `thread_map`, at the repository root, with
 
 ## Consequences
 
-No database to run or migrate, and no stored comment text on the server, which simplifies the privacy story. When F9 or F10 is picked up, Ecto (or another store) must be added and a new ADR written. A running job's state lives only in its supervised process, so a server restart loses in-progress analyses.
+No database to run or migrate, and no stored comment text on the server, which simplifies the privacy story. When F9 or F10 is picked up, Ecto (or another store) must be added and a new ADR written. A running job's state lives only in its supervised process, so a server restart loses in-progress analyses. Since ADR 0009, finished results are held only by the browser.
