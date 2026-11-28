@@ -14,15 +14,6 @@ defmodule ThreadMapWeb.ThreadLive do
 
   # PRD F1/F3: threads up to 10,000 comments are analyzed whole by default
   @max_budget 10_000
-  @example_threads [
-    {"hacker_news", "8863", "My YC app: Dropbox - Throw away your USB drive"},
-    {"hacker_news", "13713480", "Announcing the first SHA-1 collision"},
-    {"hacker_news", "22918980",
-     "Ask HN: I'm a software engineer going blind, how should I prepare?"},
-    {"lobsters", "afxeri", "Lobsters: Taking Email Back"},
-    {"kglw_forum", "1133", "forum.kglw.net: What album are you listening to right now?"},
-    {"bluesky", "bsky.app/3n2opitxdyc2j", "Bluesky: @bsky.app announces v1.138"}
-  ]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -42,15 +33,14 @@ defmodule ThreadMapWeb.ThreadLive do
        payload: nil,
        min_weight: 2,
        hidden_edges: 0,
-       search: "",
-       examples: @example_threads
+       search: ""
      )}
   end
 
   # The page's own address names the thread (`/?url=<thread link>`), so it can
   # be shared: whoever opens it gets the cached map, or Confirm when their
-  # browser has none. Pasting a link or picking an example moves the address
-  # there, and every lookup starts here.
+  # browser has none. Pasting a link moves the address there, and every
+  # lookup starts here.
   @impl true
   def handle_params(%{"url" => url}, _uri, socket) do
     case Sources.parse_url(url) do
@@ -92,13 +82,6 @@ defmodule ThreadMapWeb.ThreadLive do
 
       {:error, reason} ->
         {:noreply, assign(socket, error: reason, url_form: to_form(%{"url" => url}, as: :thread))}
-    end
-  end
-
-  def handle_event("try_example", %{"site" => site, "id" => story_id}, socket) do
-    case Sources.by_platform(site) do
-      {:ok, source} -> {:noreply, push_patch(socket, to: thread_path(source, story_id))}
-      :error -> {:noreply, socket}
     end
   end
 
@@ -346,18 +329,7 @@ defmodule ThreadMapWeb.ThreadLive do
         </p>
 
         <div class="space-y-2 text-sm">
-          <p class="text-base-content/70">Supported: {Sources.names()}. Try one:</p>
-          <ul class="space-y-1">
-            <li :for={{site, id, title} <- @examples}>
-              <button
-                type="button"
-                phx-click="try_example"
-                phx-value-site={site}
-                phx-value-id={id}
-                class="link link-hover text-left"
-              >{title}</button>
-            </li>
-          </ul>
+          <p class="text-base-content/70">Supported: {Sources.names()}.</p>
         </div>
       </section>
 
