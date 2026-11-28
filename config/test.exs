@@ -46,3 +46,6 @@ config :thread_map, ThreadMap.Sources.HackerNews,
 
 config :thread_map, ThreadMap.Sources.Lobsters,
   req_options: [plug: {Req.Test, ThreadMap.Sources.Lobsters}, retry: false]
+
+config :thread_map, ThreadMap.Sources.Discourse,
+  req_options: [plug: {Req.Test, ThreadMap.Sources.Discourse}, retry: false]

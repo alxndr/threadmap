@@ -1,9 +1,9 @@
 defmodule ThreadMap.Sources do
   @moduledoc "The sites ThreadMap reads threads from, and picking one from a link (ADR 0014)."
 
-  alias ThreadMap.Sources.{HackerNews, Lobsters}
+  alias ThreadMap.Sources.{Discourse, HackerNews, Lobsters}
 
-  @sources [HackerNews, Lobsters]
+  @sources [HackerNews, Lobsters, Discourse]
 
   @doc "Every supported source, in the order they are listed to readers."
   def all, do: @sources

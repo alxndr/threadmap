@@ -19,7 +19,8 @@ defmodule ThreadMapWeb.ThreadLive do
     {"hacker_news", "13713480", "Announcing the first SHA-1 collision"},
     {"hacker_news", "22918980",
      "Ask HN: I'm a software engineer going blind, how should I prepare?"},
-    {"lobsters", "afxeri", "Lobsters: Taking Email Back"}
+    {"lobsters", "afxeri", "Lobsters: Taking Email Back"},
+    {"kglw_forum", "1133", "forum.kglw.net: What album are you listening to right now?"}
   ]
 
   @impl true
