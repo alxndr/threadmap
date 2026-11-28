@@ -9,8 +9,8 @@
     * [x] forum.kglw.net
     * [x] Bluesky
 * [x] allow passing a URL param to specify the URL (to allow for linking to mapped threads, even if the results aren't cached for each user)
-* [ ] about page
-    * [ ] linking to [GitHub Sponsors page](https://github.com/sponsors/alxndr)
+* [x] about page
+    * [x] linking to [GitHub Sponsors page](https://github.com/sponsors/alxndr)
 
 
 ## bugs

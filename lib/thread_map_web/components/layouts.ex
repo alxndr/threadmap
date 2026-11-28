@@ -40,7 +40,10 @@ defmodule ThreadMapWeb.Layouts do
         <a href="/" class="flex items-center gap-2 font-semibold tracking-tight">
           <.logo_mark class="size-6 text-[#4f46e5] [[data-theme=dark]_&]:text-[#818cf8]" /> ThreadMap
         </a>
-        <.theme_toggle />
+        <div class="flex items-center gap-4">
+          <.link id="about-link" navigate={~p"/about"} class="text-sm link link-hover">About</.link>
+          <.theme_toggle />
+        </div>
       </div>
     </header>
 

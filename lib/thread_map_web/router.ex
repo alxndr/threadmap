@@ -19,6 +19,7 @@ defmodule ThreadMapWeb.Router do
     pipe_through :browser
 
     live "/", ThreadLive
+    live "/about", AboutLive
   end
 
   # Other scopes may use custom stacks.
