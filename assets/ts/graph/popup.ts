@@ -80,7 +80,11 @@ function renderIdea(body: HTMLElement, panel: IdeaPanel, titleId: string) {
 
   if (panel.connections.length > 0) {
     const connections = section("Connections");
-    for (const line of panel.connections) connections.append(el("p", "", line));
+    for (const connection of panel.connections) {
+      const line = el("p");
+      line.append(el("span", "font-medium", connection.idea), " ", el("span", "text-base-content/70", connection.summary));
+      connections.append(line);
+    }
     body.append(connections);
   }
 

@@ -10,7 +10,7 @@ const idea: IdeaPanel = {
   repliesToDeleted: null,
   keyPoints: [{ text: "<img src=x onerror=alert(1)> Juniors stall.", author: "alice", permalink: "https://hn/c1" }],
   keyPointsNote: null,
-  connections: ["Rebutted by: Docs fix it, 4 replies"],
+  connections: [{ idea: "Docs fix it.", summary: "rebutted this idea (4 replies)" }],
   membersTitle: "The comment",
   members: [{ author: "mallory", time: "", permalink: "javascript:alert(1)", text: "<script>alert(1)</script>" }],
 };
@@ -32,7 +32,7 @@ describe("popup", () => {
     const dialog = document.querySelector("[role=dialog]")!;
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)!.textContent).toBe("Remote work hurts mentoring.");
-    expect(dialog.textContent).toContain("Rebutted by: Docs fix it, 4 replies");
+    expect(dialog.textContent).toContain("Docs fix it. rebutted this idea (4 replies)");
   });
 
   it("shows comment text as text, never as markup", () => {

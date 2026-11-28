@@ -7,9 +7,17 @@
     * [ ] forum.kglw.net
     * [ ] Bluesky
 
+
 ## bugs
 
-* [ ] unusual behavior: the popup shows an entry in both a "rebutted by" listitem *and* an "extended by" entry, "So, it’s probably just christian symbolism., 1 reply" (see most recent screenshot in `~/Desktop/`)
+* [x] unusual behavior: the popup shows an entry in both a "rebutted by" listitem *and* an "extended by" entry, "So, it’s probably just christian symbolism., 1 reply" (see most recent screenshot in `~/Desktop/`)
+    * not a data bug: two ideas that reply to each other (a rebuttal, then the original author answering back) have an edge each way; the popup now shows both on one line per neighbouring idea
+* [ ] a comeback to a rebuttal is often classified "extends" where a reader would say "rebuts" (e.g. HN 50619466: silverFork's reply to cogman10); revisit Jev's relation question and re-test it live
+
+
+## refactors
+
+* [ ] can we trim down the number of requests we make to Jev at all?
 
 
 ## ops

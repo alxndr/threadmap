@@ -48,10 +48,24 @@ describe("ideaPanel", () => {
     expect(panel.keyPoints).toEqual([{ text: "Remote work hurts mentoring.", author: "alice", permalink: "https://hn/c1" }]);
   });
 
-  it("lists connections in words, including weak ones hidden from the graph", () => {
+  it("lists each neighbouring idea once, with replies in both directions on one line", () => {
+    // ideas 1 and 2 reply to each other: 2 rebutted 1, then 1 asked 2 a question
     expect(panel.connections).toEqual([
-      "Rebutted by: Juniors ramp up faster remotely., 4 replies",
-      "Asks about: Juniors ramp up faster remotely., 1 reply",
+      {
+        idea: "Juniors ramp up faster remotely.",
+        summary: "rebutted this idea (4 replies) · this idea questioned it (1 reply)",
+      },
+    ]);
+  });
+
+  it("lists one-way connections, including weak ones hidden from the graph", () => {
+    const oneWay = { ...payload, edges: [payload.edges[0], { from: 3, to: 1, type: "extends" as const, replyCount: 1, byType: { ...zero, extends: 1 } }] };
+    expect(ideaPanel(oneWay, 1)!.connections).toEqual([
+      { idea: "Juniors ramp up faster remotely.", summary: "rebutted this idea (4 replies)" },
+      { idea: "Offices cost too much.", summary: "extended this idea (1 reply)" },
+    ]);
+    expect(ideaPanel(oneWay, 2)!.connections).toEqual([
+      { idea: "Remote work hurts mentoring.", summary: "this idea rebutted it (4 replies)" },
     ]);
   });
 

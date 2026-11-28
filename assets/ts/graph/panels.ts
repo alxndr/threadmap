@@ -16,7 +16,8 @@ export interface IdeaPanel {
   repliesToDeleted: string | null;
   keyPoints: { text: string; author: string; permalink: string }[];
   keyPointsNote: string | null;
-  connections: string[];
+  /** One entry per neighbouring idea, with replies in both directions together. */
+  connections: { idea: string; summary: string }[];
   membersTitle: string;
   members: { author: string; time: string; permalink: string; text: string }[];
 }
@@ -36,8 +37,17 @@ export interface FoldedPanel {
 
 export type Panel = IdeaPanel | EdgePanel | FoldedPanel;
 
-const relationIn: Record<RelationType, string> = { rebuts: "Rebutted by", extends: "Extended by", asks: "Questioned by" };
-const relationOut: Record<RelationType, string> = { rebuts: "Rebuts", extends: "Extends", asks: "Asks about" };
+// Read after the neighbouring idea's label: "<label> rebutted this idea (2 replies)".
+const towardThis: Record<RelationType, string> = {
+  rebuts: "rebutted this idea",
+  extends: "extended this idea",
+  asks: "questioned this idea",
+};
+const fromThis: Record<RelationType, string> = {
+  rebuts: "this idea rebutted it",
+  extends: "this idea extended it",
+  asks: "this idea questioned it",
+};
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const authorName = (comment: CommentDetails | undefined) => comment?.author ?? "[deleted]";
@@ -61,14 +71,13 @@ export function ideaPanel(payload: GraphPayload, ideaId: number): IdeaPanel | nu
   const share = total > 0 ? `, ${Math.round((1000 * idea.comments) / total) / 10}% of the thread` : "";
   const label = (id: number) => ideaById(payload, id)?.label ?? `Idea ${id}`;
 
-  const connections = [
-    ...payload.edges
-      .filter((edge) => edge.to === ideaId)
-      .map((edge) => `${relationIn[edge.type]}: ${label(edge.from)}, ${plural(edge.replyCount, "reply", "replies")}`),
-    ...payload.edges
-      .filter((edge) => edge.from === ideaId)
-      .map((edge) => `${relationOut[edge.type]}: ${label(edge.to)}, ${plural(edge.replyCount, "reply", "replies")}`),
-  ];
+  const connections = connectionsOf(payload, ideaId).map(({ neighbourId, incoming, outgoing }) => {
+    const parts = [
+      ...(incoming ? [`${towardThis[incoming.type]} (${plural(incoming.replyCount, "reply", "replies")})`] : []),
+      ...(outgoing ? [`${fromThis[outgoing.type]} (${plural(outgoing.replyCount, "reply", "replies")})`] : []),
+    ];
+    return { idea: label(neighbourId), summary: parts.join(" · ") };
+  });
 
   const details = payload.details;
   const ideaDetails = details?.ideas[String(ideaId)];
@@ -105,6 +114,24 @@ export function ideaPanel(payload: GraphPayload, ideaId: number): IdeaPanel | nu
     membersTitle: members.length === 1 ? "The comment" : `All ${members.length} comments`,
     members,
   };
+}
+
+/**
+ * The ideas joined to `ideaId` by an edge, each once. Two ideas can reply to
+ * each other (a comment rebutted, then its author answered back), giving an
+ * edge each way; both belong on one line so the exchange reads as one.
+ * Ideas that reply to this one come first, in edge order.
+ */
+function connectionsOf(payload: GraphPayload, ideaId: number) {
+  type EdgeOf = GraphPayload["edges"][number];
+  const byNeighbour = new Map<number, { neighbourId: number; incoming?: EdgeOf; outgoing?: EdgeOf }>();
+  const entry = (neighbourId: number) => {
+    if (!byNeighbour.has(neighbourId)) byNeighbour.set(neighbourId, { neighbourId });
+    return byNeighbour.get(neighbourId)!;
+  };
+  for (const edge of payload.edges) if (edge.to === ideaId) entry(edge.from).incoming = edge;
+  for (const edge of payload.edges) if (edge.from === ideaId) entry(edge.to).outgoing = edge;
+  return [...byNeighbour.values()];
 }
 
 export function edgePanel(payload: GraphPayload, from: number, to: number): EdgePanel | null {
