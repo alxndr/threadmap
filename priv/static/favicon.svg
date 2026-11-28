@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- ThreadMap mark: one root idea with three replies, as in the graph. -->
+  <style>
+    g { fill: #4f46e5; stroke: #4f46e5; }
+    @media (prefers-color-scheme: dark) { g { fill: #818cf8; stroke: #818cf8; } }
+  </style>
+  <g>
+    <path d="M11 20 25 6.5M11 20l16.5 2.5M11 20 7.5 4.5" stroke-width="2.25" stroke-linecap="round"/>
+    <circle cx="11" cy="20" r="7.5" stroke="none"/>
+    <circle cx="25" cy="6.5" r="4.5" stroke="none"/>
+    <circle cx="27.5" cy="22.5" r="3.5" stroke="none"/>
+    <circle cx="7.5" cy="4.5" r="3" stroke="none"/>
+  </g>
+</svg>

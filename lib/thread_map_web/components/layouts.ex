@@ -38,7 +38,7 @@ defmodule ThreadMapWeb.Layouts do
     <header class="border-b border-base-300 px-4 sm:px-6 lg:px-8">
       <div class="mx-auto flex h-14 max-w-7xl items-center justify-between">
         <a href="/" class="flex items-center gap-2 font-semibold tracking-tight">
-          <.icon name="hero-share" class="size-5 text-primary" /> ThreadMap
+          <.logo_mark class="size-6 text-[#4f46e5] [[data-theme=dark]_&]:text-[#818cf8]" /> ThreadMap
         </a>
         <.theme_toggle />
       </div>
@@ -51,6 +51,35 @@ defmodule ThreadMapWeb.Layouts do
     </main>
 
     <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc """
+  The ThreadMap mark: one root idea with three replies, as in the graph. The
+  same drawing as `priv/static/favicon.svg`, in `currentColor`.
+  """
+  attr :class, :any, default: nil
+
+  def logo_mark(assigns) do
+    ~H"""
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 32 32"
+      fill="currentColor"
+      stroke="currentColor"
+      aria-hidden="true"
+      class={@class}
+    >
+      <path
+        d="M11 20 25 6.5M11 20l16.5 2.5M11 20 7.5 4.5"
+        stroke-width="2.25"
+        stroke-linecap="round"
+      />
+      <circle cx="11" cy="20" r="7.5" stroke="none" />
+      <circle cx="25" cy="6.5" r="4.5" stroke="none" />
+      <circle cx="27.5" cy="22.5" r="3.5" stroke="none" />
+      <circle cx="7.5" cy="4.5" r="3" stroke="none" />
+    </svg>
     """
   end
 

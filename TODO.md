@@ -21,4 +21,4 @@
 
 ## eye candy
 
-* [ ] logo / favicon: nodes connected by lines, one root with 3+ leaf nodes
+* [x] logo / favicon: nodes connected by lines, one root with 3+ leaf nodes
