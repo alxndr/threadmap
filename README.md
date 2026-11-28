@@ -39,7 +39,7 @@ No generative LLM is used: every claim, label and key point is a commenter's own
 TYPESAFE_API_KEY=... mix phx.server
 ```
 
-Then open http://localhost:4000 and paste a Hacker News thread link.
+Then open http://localhost:4000 and paste a thread link from Hacker News, Lobsters, forum.kglw.net or Bluesky (one module per site, ADR 0014).
 
 ## Deploying
 
