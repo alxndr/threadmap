@@ -4,10 +4,11 @@
 
 * [x] make a node grayed-out and/or italics after a user clicks on it to open up the popup
     * [x] link to other-node popups from the Connections list of a node popup
-* [ ] support more sites
-    * [ ] lobste.rs
-    * [ ] forum.kglw.net
-    * [ ] Bluesky
+* [x] support more sites
+    * [x] lobste.rs
+    * [x] forum.kglw.net
+    * [x] Bluesky
+* [x] allow passing a URL param to specify the URL (to allow for linking to mapped threads, even if the results aren't cached for each user)
 * [ ] about page
     * [ ] linking to [GitHub Sponsors page](https://github.com/sponsors/alxndr)
 
