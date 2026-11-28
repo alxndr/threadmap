@@ -27,6 +27,21 @@ defmodule ThreadMap.Models.Questions do
     }
   end
 
+  @doc """
+  Choice: how a comeback relates to the comment it answers, asked over state
+  that also holds the replier's earlier comment. The "rebuts" criterion names
+  the case readers count as a rebuttal but `relation/0` alone often calls
+  "extends": defending one's earlier comment against the parent's objection.
+  Probed on 33 real HN comebacks in `eval/comeback_probe.exs`.
+  """
+  def comeback_relation do
+    put_in(
+      relation(),
+      ["criteria", "rebuts"],
+      "The reply disagrees with, contradicts or argues against the parent comment, including sarcastic agreement that mocks it, and including the reply's author defending their earlier comment against the parent comment's objection."
+    )
+  end
+
   @doc "Noul: does the reply make this idea's claim, with the same position?"
   def same_idea(claim) do
     %{

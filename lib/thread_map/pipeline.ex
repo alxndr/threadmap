@@ -143,17 +143,45 @@ defmodule ThreadMap.Pipeline do
     |> sync_membership()
   end
 
-  defp match_one(comment_id, thread, snapshot, assignments, models) do
+  @doc """
+  What the models see about one comment of a quote-marked thread: its own
+  words, its parent's, the post title, and for a comeback (the parent answered
+  a comment by this reply's own author) that earlier comment.
+  """
+  @spec context(Thread.t(), String.t()) :: Context.t()
+  def context(%Thread{} = thread, comment_id) do
     comment = thread.comments[comment_id]
     parent = if comment.parent_id, do: thread.comments[comment.parent_id]
 
-    context = %Context{
+    %Context{
       comment_id: comment_id,
       own_text: comment.own_text,
       parent_text: parent && (parent.own_text || parent.text),
+      earlier_own_text: earlier_own_text(comment, parent, thread),
       title: thread.title,
       quotes: comment.quotes
     }
+  end
+
+  # A comeback: the parent answered a comment by this reply's own author. That
+  # earlier comment helps tell a defence of it ("rebuts") from building on the
+  # parent ("extends"); see Questions.comeback_relation/0.
+  defp earlier_own_text(_comment, nil, _thread), do: nil
+
+  defp earlier_own_text(comment, parent, thread) do
+    earlier = if parent.parent_id, do: thread.comments[parent.parent_id]
+
+    comeback? =
+      earlier != nil and comment.author != nil and earlier.author == comment.author and
+        parent.author != comment.author
+
+    if comeback?, do: earlier.own_text || earlier.text
+  end
+
+  defp match_one(comment_id, thread, snapshot, assignments, models) do
+    comment = thread.comments[comment_id]
+    parent = if comment.parent_id, do: thread.comments[comment.parent_id]
+    context = context(thread, comment_id)
 
     parent_idea_ids =
       case parent && Map.get(assignments, parent.id) do

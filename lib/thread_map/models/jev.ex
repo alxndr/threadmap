@@ -33,7 +33,8 @@ defmodule ThreadMap.Models.Jev do
 
   @impl true
   def classify_relation(%Context{} = context) do
-    with {:ok, answers} <- ask(reply_state(context), %{"relation" => Questions.relation()}),
+    with {:ok, answers} <-
+           ask(relation_state(context), %{"relation" => relation_question(context)}),
          {:ok, probabilities} <- choice_probabilities(answers["relation"]) do
       {:ok, Map.new(@relations, &{String.to_existing_atom(&1), Map.get(probabilities, &1, 0.0)})}
     end
@@ -175,6 +176,25 @@ defmodule ThreadMap.Models.Jev do
   defp chosen_sentence(_answer, _keys, _sentences), do: {:error, :invalid_output}
 
   @doc false
+  # Only the relation question sees the earlier comment: it is what tells a
+  # comeback's defence from an extension, and other questions do not need it.
+  defp relation_question(%Context{earlier_own_text: nil}), do: Questions.relation()
+  defp relation_question(%Context{}), do: Questions.comeback_relation()
+
+  defp relation_state(%Context{earlier_own_text: nil} = context), do: reply_state(context)
+
+  defp relation_state(%Context{} = context) do
+    context
+    |> reply_state()
+    |> Map.merge(%{
+      "reply_authors_earlier_comment" => context.earlier_own_text,
+      "facts" => [
+        "The reply's author also wrote `reply_authors_earlier_comment`.",
+        "`parent_comment` is a reply to `reply_authors_earlier_comment`."
+      ]
+    })
+  end
+
   def reply_state(%Context{} = context) do
     %{
       "post_title" => context.title,

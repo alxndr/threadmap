@@ -175,6 +175,52 @@ defmodule ThreadMap.PipelineTest do
     end
   end
 
+  describe "context/2" do
+    setup do
+      thread =
+        Factory.tree("""
+        c1 alice: Remote work hurts mentoring.
+          c2 bob: No, written docs help juniors more.
+            c3 alice: Docs never answer the question a junior actually has.
+            c4 carol: Docs rot within a year.
+              c5 carol: Even the good ones.
+        """)
+        |> Pipeline.mark_quotes()
+
+      %{thread: thread}
+    end
+
+    test "a comeback carries the replier's earlier comment", %{thread: thread} do
+      context = Pipeline.context(thread, "c3")
+      assert context.parent_text == "No, written docs help juniors more."
+      assert context.earlier_own_text == "Remote work hurts mentoring."
+    end
+
+    test "other replies carry no earlier comment", %{thread: thread} do
+      # c4 is by someone else; c5 answers its own author's comment directly
+      assert Pipeline.context(thread, "c4").earlier_own_text == nil
+      assert Pipeline.context(thread, "c5").earlier_own_text == nil
+      assert Pipeline.context(thread, "c2").earlier_own_text == nil
+      assert Pipeline.context(thread, "c1").earlier_own_text == nil
+    end
+
+    test "deleted authors never count as the same person" do
+      thread =
+        Factory.tree("""
+        c1 alice: Remote work hurts mentoring.
+          c2 bob: No, written docs help juniors more.
+            c3 alice: Docs never answer the question a junior actually has.
+        """)
+        |> then(fn thread ->
+          without_author = fn comments, id -> Map.update!(comments, id, &%{&1 | author: nil}) end
+          %{thread | comments: thread.comments |> without_author.("c1") |> without_author.("c3")}
+        end)
+        |> Pipeline.mark_quotes()
+
+      assert Pipeline.context(thread, "c3").earlier_own_text == nil
+    end
+  end
+
   describe "properties over random threads" do
     @describetag capture_log: true
 

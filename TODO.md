@@ -2,17 +2,22 @@
 
 ## features
 
+* [ ] make a node grayed-out and/or italics after a user clicks on it to open up the popup
+    * [ ] link to other-node popups from the Connections list of a node popup
 * [ ] support more sites
     * [ ] lobste.rs
     * [ ] forum.kglw.net
     * [ ] Bluesky
+* [ ] about page
+    * [ ] linking to [GitHub Sponsors page](https://github.com/sponsors/alxndr)
 
 
 ## bugs
 
 * [x] unusual behavior: the popup shows an entry in both a "rebutted by" listitem *and* an "extended by" entry, "So, it’s probably just christian symbolism., 1 reply" (see most recent screenshot in `~/Desktop/`)
     * not a data bug: two ideas that reply to each other (a rebuttal, then the original author answering back) have an edge each way; the popup now shows both on one line per neighbouring idea
-* [ ] a comeback to a rebuttal is often classified "extends" where a reader would say "rebuts" (e.g. HN 50619466: silverFork's reply to cogman10); revisit Jev's relation question and re-test it live
+* [x] a comeback to a rebuttal is often classified "extends" where a reader would say "rebuts" (e.g. HN 50619466: silverFork's reply to cogman10); revisit Jev's relation question and re-test it live
+    * comebacks (the parent answered the replier's own earlier comment) now get that earlier comment in state and a "rebuts" criterion naming the defence; 33 hand-labelled HN comebacks: 27–28 right before, 29–30 after (`eval/comeback_probe.exs`)
 
 
 ## refactors

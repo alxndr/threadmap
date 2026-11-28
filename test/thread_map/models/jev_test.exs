@@ -61,6 +61,49 @@ defmodule ThreadMap.Models.JevTest do
     refute JSON.encode!(body["questions"]) =~ "juniors ramped"
   end
 
+  test "classify_relation of a comeback adds the earlier comment and the comeback question" do
+    test_pid = self()
+
+    relation = %{
+      "type" => "choice",
+      "probabilities" => %{"rebuts" => 0.9, "supports" => 0.0, "extends" => 0.1, "asks" => 0.0}
+    }
+
+    stub(fn _ -> %{"relation" => relation} end, fn {_conn, body} ->
+      send(test_pid, {:body, body})
+    end)
+
+    comeback = %{@context | earlier_own_text: "Juniors stall without seniors nearby."}
+    assert {:ok, %{rebuts: 0.9}} = Jev.classify_relation(comeback)
+
+    assert_received {:body, body}
+
+    assert body["state"]["reply_authors_earlier_comment"] ==
+             "Juniors stall without seniors nearby."
+
+    assert body["state"]["facts"] != []
+    assert body["questions"]["relation"] == ThreadMap.Models.Questions.comeback_relation()
+    refute JSON.encode!(body["questions"]) =~ "Juniors stall"
+
+    # any other reply is asked exactly as before, without the extra state
+    assert {:ok, _} = Jev.classify_relation(@context)
+    assert_received {:body, body}
+    refute Map.has_key?(body["state"], "reply_authors_earlier_comment")
+    assert body["questions"]["relation"] == ThreadMap.Models.Questions.relation()
+  end
+
+  test "same_idea never sees the earlier comment" do
+    test_pid = self()
+
+    stub(fn _ -> %{"claim_0" => %{"type" => "noul", "noul" => 0.5}} end, fn {_conn, body} ->
+      send(test_pid, {:body, body})
+    end)
+
+    assert {:ok, 0.5} = Jev.same_idea(%{@context | earlier_own_text: "Earlier."}, "a claim")
+    assert_received {:body, body}
+    refute Map.has_key?(body["state"], "reply_authors_earlier_comment")
+  end
+
   test "same_idea_many bundles one Noul per claim into a single request" do
     test_pid = self()
 
