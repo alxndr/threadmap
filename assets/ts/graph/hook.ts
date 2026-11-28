@@ -4,16 +4,14 @@
 // to Cytoscape, the popup and the browser cache.
 
 import cytoscape, { type Collection, type Core, type ElementDefinition } from "cytoscape";
-import fcose from "cytoscape-fcose";
 import { clearLegacy, loadResult, purgeExpired, saveResult } from "./cache";
 import { packAround, stretchToAspect } from "./fill";
+import { radialTree } from "./radial";
 import { edgePanel, foldedPanel, ideaPanel, searchIdeas, type Panel } from "./panels";
 import { closePopup, showPopup } from "./popup";
 import { loadVisited, purgeVisited, saveVisited } from "./visited";
 import type { GraphPayload } from "./types";
 import { buildView, DEFAULT_MIN_EDGE_WEIGHT, foldedNodeId, ideaNodeId, type GraphView } from "./view_model";
-
-cytoscape.use(fcose);
 
 interface HookContext {
   el: HTMLElement;
@@ -220,25 +218,13 @@ export const ThreadGraph = {
     const view = buildView(this.payload, this.minWeight);
     this.cy.resize();
 
-    // Keep where existing circles were, so the next layout continues from there.
-    const previous = new Map(this.cy.nodes().map((node) => [node.id(), { ...node.position() }] as const));
     this.cy.elements().remove();
     this.cy.add(toElements(view));
     this.cy.nodes().forEach((node) => {
       node.toggleClass("visited", this.visited.has(node.id()));
     });
 
-    const incremental = previous.size > 0;
-    if (incremental) {
-      this.cy.nodes().forEach((node) => {
-        const known = previous.get(node.id());
-        const neighbour = node.neighborhood("node").filter((other) => previous.has(other.id())).first();
-        const start = known ?? (neighbour.nonempty() ? previous.get(neighbour.id()) : undefined);
-        if (start) node.position({ x: start.x + (known ? 0 : 20), y: start.y + (known ? 0 : 20) });
-      });
-    }
-
-    layoutForces(this.cy, canvasOf(this.el), incremental);
+    layoutGroups(this.cy, canvasOf(this.el));
     if (fit) fitCapped(this.cy);
     this.pushEvent("graph_rendered", { hiddenEdges: view.hiddenEdgeCount });
   },
@@ -252,13 +238,13 @@ export const ThreadGraph = {
 
 const canvasOf = (el: HTMLElement) => el.querySelector<HTMLElement>("[data-canvas]") ?? el;
 
-// Force-directed layout (ADR 0008), applied like a gas filling a container:
-// within each connected group, linked ideas pull together like springs and
-// every circle pushes the others away; the groups are then packed tightly,
-// largest first, toward the canvas's shape; finally spacing is stretched to
-// fill it. After the first wave, layouts start from the previous positions,
-// so the graph grows instead of reshuffling.
-function layoutForces(cy: Core, container: HTMLElement, incremental: boolean) {
+// Radial tree layout (ADR 0013): each connected group of ideas is laid out
+// around its most-connected idea, every branch in its own slice of the circle
+// (radial.ts); the groups are then packed tightly, largest first, toward the
+// canvas's shape, and spacing is stretched to fill it, like a gas filling a
+// container. The layout is a pure function of the graph, so it is the same
+// every time a thread is drawn.
+function layoutGroups(cy: Core, container: HTMLElement) {
   const aspect =
     container.clientWidth > 0 && container.clientHeight > 0 ? container.clientWidth / container.clientHeight : 16 / 9;
 
@@ -268,21 +254,13 @@ function layoutForces(cy: Core, container: HTMLElement, incremental: boolean) {
     .sort((a, b) => b.nodes().length - a.nodes().length || firstId(a).localeCompare(firstId(b)));
 
   for (const group of groups) {
-    if (group.nodes().length < 2) continue;
-    group.layout({
-      name: "fcose",
-      quality: "proof",
-      randomize: !incremental,
-      animate: false,
-      fit: false,
-      packComponents: false,
-      nodeDimensionsIncludeLabels: false,
-      nodeSeparation: NODE_SIZE,
-      idealEdgeLength: () => NODE_SIZE * 1.4,
-      nodeRepulsion: () => 9000,
-      gravity: 0.4,
-      numIter: 2500,
-    } as any).run();
+    const at = radialTree(
+      group.nodes().map((node) => node.id()),
+      group.edges().map((edge) => ({ source: edge.source().id(), target: edge.target().id() })),
+      NODE_SIZE * 1.5,
+      NODE_SIZE * 1.2,
+    );
+    group.nodes().positions((node) => at.get(node.id())!);
   }
 
   const boxes = groups.map((group) => group.nodes().boundingBox({ includeLabels: false }));

@@ -26,8 +26,9 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0005](0005-model-adapters.md) | Model adapters: bundled Jev questions and schema-constrained local LLM | Accepted |
 | [0006](0006-graph-rendering.md) | Graph rendering: Cytoscape.js, a pure view model, server-rendered panels | Accepted (layout superseded by 0008, panels by 0009) |
 | [0007](0007-live-text-generation.md) | No generative LLM: Jev selects every sentence shown | Accepted |
-| [0008](0008-force-directed-layout.md) | Force-directed layout that fills the canvas | Accepted |
+| [0008](0008-force-directed-layout.md) | Force-directed layout that fills the canvas | Superseded by 0013 (packing and stretching kept) |
 | [0009](0009-panel-data-in-the-browser.md) | The browser holds results; the server keeps nothing after a run | Accepted |
 | [0010](0010-deploy-to-gigalixir.md) | Deploy to Gigalixir's free tier from GitHub Actions, with the owner's Jev key | Accepted |
 | [0011](0011-password-gate.md) | One shared password gates the deployed site | Accepted |
 | [0012](0012-fewer-jev-requests.md) | Fewer Jev requests: bundle what shares state, cache pair answers | Accepted |
+| [0013](0013-radial-tree-layout.md) | Radial tree layout instead of forces | Accepted |

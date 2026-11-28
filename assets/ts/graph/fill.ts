@@ -1,4 +1,4 @@
-// The "gas filling a container" step: after the force layout settles, widen the
+// The "gas filling a container" step: after the radial layout, widen the
 // spacing in the layout's short direction until its shape matches the canvas.
 // Pure, so it is unit-tested; the hook applies the result to node positions.
 

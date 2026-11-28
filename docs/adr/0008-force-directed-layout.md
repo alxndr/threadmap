@@ -1,6 +1,6 @@
 # 0008. Force-directed layout that fills the canvas
 
-- Status: Accepted
+- Status: Superseded by 0013 (the force layout; packing and stretching are kept)
 - Date: 2026-11-26
 
 ## Context
