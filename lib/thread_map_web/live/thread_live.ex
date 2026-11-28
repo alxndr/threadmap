@@ -10,16 +10,16 @@ defmodule ThreadMapWeb.ThreadLive do
   use ThreadMapWeb, :live_view
 
   alias ThreadMap.Jobs
-  alias ThreadMap.Sources.HackerNews
+  alias ThreadMap.Sources
 
   # PRD F1/F3: threads up to 10,000 comments are analyzed whole by default
   @max_budget 10_000
-  # ADR 0004: a Firebase crawl fetched about 130 comments a second
-  @fetch_rate_per_second 130
   @example_threads [
-    {"8863", "My YC app: Dropbox - Throw away your USB drive"},
-    {"13713480", "Announcing the first SHA-1 collision"},
-    {"22918980", "Ask HN: I'm a software engineer going blind, how should I prepare?"}
+    {"hacker_news", "8863", "My YC app: Dropbox - Throw away your USB drive"},
+    {"hacker_news", "13713480", "Announcing the first SHA-1 collision"},
+    {"hacker_news", "22918980",
+     "Ask HN: I'm a software engineer going blind, how should I prepare?"},
+    {"lobsters", "afxeri", "Lobsters: Taking Email Back"}
   ]
 
   @impl true
@@ -30,6 +30,7 @@ defmodule ThreadMapWeb.ThreadLive do
        stage: :input,
        url_form: to_form(%{"url" => ""}, as: :thread),
        error: nil,
+       source: nil,
        story_id: nil,
        summary: nil,
        budget: nil,
@@ -45,8 +46,13 @@ defmodule ThreadMapWeb.ThreadLive do
   end
 
   @impl true
-  def handle_params(%{"id" => story_id}, _uri, socket) when socket.assigns.story_id != story_id do
-    {:noreply, begin_lookup(socket, story_id)}
+  # A shared link: ?id=<thread id>, plus &site=<platform> for sites other than HN.
+  def handle_params(%{"id" => story_id} = params, _uri, socket)
+      when socket.assigns.story_id != story_id do
+    case Sources.by_platform(Map.get(params, "site", "hacker_news")) do
+      {:ok, source} -> {:noreply, begin_lookup(socket, source, story_id)}
+      :error -> {:noreply, socket}
+    end
   end
 
   def handle_params(_params, _uri, socket), do: {:noreply, socket}
@@ -55,17 +61,21 @@ defmodule ThreadMapWeb.ThreadLive do
 
   @impl true
   def handle_event("submit_url", %{"thread" => %{"url" => url}}, socket) do
-    case HackerNews.parse_url(url) do
-      {:ok, story_id} ->
-        {:noreply, begin_lookup(socket, story_id)}
+    case Sources.parse_url(url) do
+      {:ok, source, story_id} ->
+        {:noreply, begin_lookup(socket, source, story_id)}
 
       {:error, reason} ->
         {:noreply, assign(socket, error: reason, url_form: to_form(%{"url" => url}, as: :thread))}
     end
   end
 
-  def handle_event("try_example", %{"id" => story_id}, socket),
-    do: {:noreply, begin_lookup(socket, story_id)}
+  def handle_event("try_example", %{"site" => site, "id" => story_id}, socket) do
+    case Sources.by_platform(site) do
+      {:ok, source} -> {:noreply, begin_lookup(socket, source, story_id)}
+      :error -> {:noreply, socket}
+    end
+  end
 
   # The browser answers the cache lookup. A cached result skips Confirm: the
   # hook draws it straight from the browser's store and sends only its header.
@@ -84,8 +94,15 @@ defmodule ThreadMapWeb.ThreadLive do
     job_id = Jobs.new_id()
     Phoenix.PubSub.subscribe(ThreadMap.PubSub, Jobs.topic(job_id))
 
+    # Bound first, so the closure holds only the module, not the socket.
+    source = socket.assigns.source
+
     {:ok, ^job_id, position} =
-      Jobs.submit(socket.assigns.story_id, budget: budget, job_id: job_id)
+      Jobs.submit(socket.assigns.story_id,
+        budget: budget,
+        job_id: job_id,
+        fetch: &source.fetch(&1, [])
+      )
 
     {:noreply,
      assign(socket,
@@ -102,7 +119,7 @@ defmodule ThreadMapWeb.ThreadLive do
     {:noreply,
      socket
      |> unsubscribe()
-     |> assign(stage: :input, story_id: nil, payload: nil, error: nil)}
+     |> assign(stage: :input, source: nil, story_id: nil, payload: nil, error: nil)}
   end
 
   # -- Graph interaction ------------------------------------------------------
@@ -144,10 +161,14 @@ defmodule ThreadMapWeb.ThreadLive do
   end
 
   def handle_async(:summary_lookup, {:ok, {:error, reason}}, socket),
-    do: {:noreply, assign(socket, stage: :input, error: lookup_error(reason))}
+    do:
+      {:noreply,
+       assign(socket, stage: :input, error: lookup_error(reason, socket.assigns.source))}
 
   def handle_async(:summary_lookup, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, stage: :input, error: lookup_error(:unavailable))}
+    do:
+      {:noreply,
+       assign(socket, stage: :input, error: lookup_error(:unavailable, socket.assigns.source))}
 
   def handle_async(_key, _result, socket), do: {:noreply, socket}
 
@@ -191,30 +212,32 @@ defmodule ThreadMapWeb.ThreadLive do
   end
 
   def handle_info({:failed, reason}, socket) do
-    {:noreply, assign(socket, stage: :failed, error: failure_message(reason))}
+    {:noreply,
+     assign(socket, stage: :failed, error: failure_message(reason, socket.assigns.source))}
   end
 
   # -- Helpers ----------------------------------------------------------------
 
-  defp begin_lookup(socket, story_id) do
+  defp begin_lookup(socket, source, story_id) do
     socket
     |> unsubscribe()
     |> assign(
       stage: :checking,
+      source: source,
       story_id: story_id,
       error: nil,
       payload: nil,
       job_id: nil
     )
-    |> push_event("cache:lookup", %{platform: "hacker_news", id: story_id})
+    |> push_event("cache:lookup", %{platform: Atom.to_string(source.platform()), id: story_id})
   end
 
   defp validate(socket) do
-    story_id = socket.assigns.story_id
+    %{source: source, story_id: story_id} = socket.assigns
 
     socket
     |> assign(stage: :validating)
-    |> start_async(:summary_lookup, fn -> HackerNews.summary(story_id) end)
+    |> start_async(:summary_lookup, fn -> source.summary(story_id, []) end)
   end
 
   defp unsubscribe(%{assigns: %{job_id: job_id}} = socket) when is_binary(job_id) do
@@ -240,17 +263,17 @@ defmodule ThreadMapWeb.ThreadLive do
   defp plural(1, singular, _plural), do: singular
   defp plural(_n, _singular, plural), do: plural
 
-  defp lookup_error(:not_found), do: "That Hacker News item doesn't exist."
+  defp lookup_error(:not_found, source), do: "That #{source.name()} thread doesn't exist."
 
-  defp lookup_error(:not_a_thread),
+  defp lookup_error(:not_a_thread, _source),
     do: "That link is a comment, not a thread. Paste the thread's link instead."
 
-  defp lookup_error(_), do: "Couldn't reach Hacker News just now. Try again in a moment."
+  defp lookup_error(_reason, source),
+    do:
+      "Couldn't load that thread from #{source.name()} just now. Check the link, or try again in a moment."
 
-  defp failure_message(:crashed), do: "The analysis stopped unexpectedly. Try again."
-  defp failure_message(reason), do: lookup_error(reason)
-
-  defp fetch_estimate(count), do: max(1, div(count, @fetch_rate_per_second))
+  defp failure_message(:crashed, _source), do: "The analysis stopped unexpectedly. Try again."
+  defp failure_message(reason, source), do: lookup_error(reason, source)
 
   # -- Rendering --------------------------------------------------------------
 
@@ -287,12 +310,13 @@ defmodule ThreadMapWeb.ThreadLive do
         </p>
 
         <div class="space-y-2 text-sm">
-          <p class="text-base-content/70">Supported: Hacker News. Try one:</p>
+          <p class="text-base-content/70">Supported: {Sources.names()}. Try one:</p>
           <ul class="space-y-1">
-            <li :for={{id, title} <- @examples}>
+            <li :for={{site, id, title} <- @examples}>
               <button
                 type="button"
                 phx-click="try_example"
+                phx-value-site={site}
                 phx-value-id={id}
                 class="link link-hover text-left"
               >{title}</button>
@@ -305,7 +329,7 @@ defmodule ThreadMapWeb.ThreadLive do
         <h1 class="text-2xl font-semibold tracking-tight">{@summary.title}</h1>
         <p>
           <strong>{@summary.total_count}</strong> comments.
-          Fetching takes about {fetch_estimate(@summary.total_count)} s; grouping time depends on how fast the model servers are.
+          Fetching takes about {@source.fetch_seconds(@summary.total_count)} s; grouping time depends on how fast the model servers are.
         </p>
         <form id="confirm-form" phx-submit="start" class="flex items-end gap-3">
           <label class="space-y-1">

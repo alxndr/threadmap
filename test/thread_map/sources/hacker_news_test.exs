@@ -133,16 +133,19 @@ defmodule ThreadMap.Sources.HackerNewsTest do
     assert thread.comments["101"].created_at == DateTime.from_unix!(1_700_000_100)
   end
 
-  describe "parse_url/1" do
+  describe "parse_url via ThreadMap.Sources" do
     test "accepts HN item URLs" do
-      assert HackerNews.parse_url("https://news.ycombinator.com/item?id=8863") == {:ok, "8863"}
-      assert HackerNews.parse_url("news.ycombinator.com/item?id=8863&p=2") == {:ok, "8863"}
+      assert ThreadMap.Sources.parse_url("https://news.ycombinator.com/item?id=8863") ==
+               {:ok, HackerNews, "8863"}
+
+      assert ThreadMap.Sources.parse_url("news.ycombinator.com/item?id=8863&p=2") ==
+               {:ok, HackerNews, "8863"}
     end
 
-    test "rejects other URLs with a reason" do
-      assert {:error, reason} = HackerNews.parse_url("https://example.com/item?id=8863")
+    test "rejects other URLs with a reason naming the supported sites" do
+      assert {:error, reason} = ThreadMap.Sources.parse_url("https://example.com/item?id=8863")
       assert reason =~ "Hacker News"
-      assert {:error, _} = HackerNews.parse_url("https://news.ycombinator.com/news")
+      assert {:error, _} = ThreadMap.Sources.parse_url("https://news.ycombinator.com/news")
     end
   end
 

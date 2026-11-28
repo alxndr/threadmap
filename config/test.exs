@@ -43,3 +43,6 @@ config :thread_map, ThreadMap.Models.OpenAICompatible,
 
 config :thread_map, ThreadMap.Sources.HackerNews,
   req_options: [plug: {Req.Test, ThreadMap.Sources.HackerNews}, retry: false]
+
+config :thread_map, ThreadMap.Sources.Lobsters,
+  req_options: [plug: {Req.Test, ThreadMap.Sources.Lobsters}, retry: false]

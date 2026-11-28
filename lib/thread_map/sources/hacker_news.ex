@@ -12,27 +12,38 @@ defmodule ThreadMap.Sources.HackerNews do
   @base_url "https://hacker-news.firebaseio.com/v0"
   @default_concurrency 32
 
-  @doc "Extracts the item ID from an HN thread URL."
-  @spec parse_url(String.t()) :: {:ok, String.t()} | {:error, String.t()}
-  def parse_url(url) when is_binary(url) do
-    uri = url |> String.trim() |> ensure_scheme() |> URI.parse()
+  @behaviour ThreadMap.Source
 
+  # ADR 0004: a Firebase crawl fetched about 130 comments a second
+  @fetch_rate_per_second 130
+
+  @impl true
+  def platform, do: :hacker_news
+
+  @impl true
+  def name, do: "Hacker News"
+
+  @impl true
+  def example_url, do: "https://news.ycombinator.com/item?id=8863"
+
+  @impl true
+  def fetch_seconds(count), do: max(1, div(count, @fetch_rate_per_second))
+
+  @doc "The item ID in an HN thread link (`news.ycombinator.com/item?id=...`)."
+  @impl true
+  def parse_url(%URI{} = uri) do
     with host when host in ["news.ycombinator.com", "www.news.ycombinator.com"] <- uri.host,
          "/item" <- uri.path,
          %{"id" => id} <- URI.decode_query(uri.query || ""),
          true <- Regex.match?(~r/^\d+$/, id) do
       {:ok, id}
     else
-      _ ->
-        {:error,
-         "Only Hacker News thread links are supported right now, like https://news.ycombinator.com/item?id=8863"}
+      _ -> :error
     end
   end
 
-  defp ensure_scheme("http" <> _ = url), do: url
-  defp ensure_scheme(url), do: "https://" <> url
-
   @doc "Title and live comment count from a single request, for the Confirm step."
+  @impl true
   def summary(story_id, opts \\ []) do
     with {:ok, story} <- get_item(req(opts), story_id),
          :ok <- ensure_story(story) do
@@ -47,6 +58,7 @@ defmodule ThreadMap.Sources.HackerNews do
   end
 
   @doc "Crawls the story and every descendant, then normalizes."
+  @impl true
   @spec fetch(String.t(), keyword()) :: {:ok, Thread.t()} | {:error, term()}
   def fetch(story_id, opts \\ []) do
     req = req(opts)

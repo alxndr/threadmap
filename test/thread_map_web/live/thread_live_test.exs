@@ -70,7 +70,30 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     html =
       view |> form("#url-form", thread: %{url: "https://example.com/post/1"}) |> render_submit()
 
-    assert html =~ "Only Hacker News thread links are supported"
+    assert html =~ "a supported site"
+  end
+
+  test "a Lobsters link is looked up and confirmed through the Lobsters source", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+    Req.Test.allow(ThreadMap.Sources.Lobsters, self(), view.pid)
+
+    Req.Test.stub(ThreadMap.Sources.Lobsters, fn conn ->
+      Req.Test.json(conn, %{
+        "short_id" => "abc123",
+        "title" => "Taking email back",
+        "comment_count" => 12,
+        "comments" => []
+      })
+    end)
+
+    view
+    |> form("#url-form", thread: %{url: "https://lobste.rs/s/abc123/taking_email_back"})
+    |> render_submit()
+
+    assert_push_event(view, "cache:lookup", %{platform: "lobsters", id: "abc123"})
+    render_hook(view, "cache_result", %{"found" => false})
+    assert render_async(view) =~ "Taking email back"
+    assert has_element?(view, "#confirm-form")
   end
 
   test "asks the browser for a cached copy, then confirms, runs and shows progress", %{conn: conn} do
