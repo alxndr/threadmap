@@ -112,6 +112,26 @@ defmodule ThreadMap.Fakes.Scripted do
     end
   end
 
+  @doc """
+  The relation and every claim's same-idea score in one call, as Jev answers
+  them in one request; answered from the same script entries as
+  `classify_relation/1` and `same_idea/2`.
+  """
+  def classify_and_score(context, claims) do
+    with {:ok, probabilities} <- classify_relation(context) do
+      Enum.reduce_while(claims, {:ok, []}, fn claim, {:ok, scores} ->
+        case same_idea(context, claim) do
+          {:ok, score} -> {:cont, {:ok, [score | scores]}}
+          error -> {:halt, error}
+        end
+      end)
+      |> case do
+        {:ok, scores} -> {:ok, {probabilities, Enum.reverse(scores)}}
+        error -> error
+      end
+    end
+  end
+
   @impl ThreadMap.Models.Matcher
   def same_claim(left, right) do
     script = script()

@@ -92,6 +92,57 @@ defmodule ThreadMap.Models.JevTest do
     assert body["questions"]["relation"] == ThreadMap.Models.Questions.relation()
   end
 
+  test "classify_and_score asks the relation and every claim in one request" do
+    test_pid = self()
+
+    stub(
+      fn body ->
+        Map.new(body["questions"], fn
+          {"relation", _} ->
+            {"relation",
+             %{
+               "type" => "choice",
+               "probabilities" => %{
+                 "rebuts" => 0.7,
+                 "supports" => 0.1,
+                 "extends" => 0.1,
+                 "asks" => 0.1
+               }
+             }}
+
+          {key, _} ->
+            {key, %{"type" => "noul", "noul" => if(key == "claim_1", do: 0.9, else: 0.1)}}
+        end)
+      end,
+      fn {_conn, body} -> send(test_pid, {:body, body}) end
+    )
+
+    assert {:ok, {%{rebuts: 0.7}, [0.1, 0.9]}} = Jev.classify_and_score(@context, ["a", "b"])
+    assert_received {:body, body}
+    assert Map.keys(body["questions"]) |> Enum.sort() == ["claim_0", "claim_1", "relation"]
+    assert body["state"] == Jev.reply_state(@context)
+    refute_received {:body, _}
+  end
+
+  test "classify_and_score of a comeback keeps the earlier comment out of the same-idea request" do
+    test_pid = self()
+
+    stub(
+      fn body ->
+        if body["questions"]["relation"],
+          do: %{"relation" => %{"type" => "choice", "probabilities" => %{"rebuts" => 1.0}}},
+          else: %{"claim_0" => %{"type" => "noul", "noul" => 0.8}}
+      end,
+      fn {_conn, body} -> send(test_pid, {:body, body}) end
+    )
+
+    comeback = %{@context | earlier_own_text: "Earlier."}
+    assert {:ok, {%{rebuts: 1.0}, [0.8]}} = Jev.classify_and_score(comeback, ["a"])
+    assert_received {:body, %{"questions" => %{"relation" => _}}}
+    assert_received {:body, %{"questions" => %{"claim_0" => _}, "state" => state}}
+    refute Map.has_key?(state, "reply_authors_earlier_comment")
+  end
+
   test "same_idea never sees the earlier comment" do
     test_pid = self()
 

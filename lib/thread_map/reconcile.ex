@@ -23,7 +23,8 @@ defmodule ThreadMap.Reconcile do
   other candidates by embedding, to keep calls roughly linear. A merged idea
   keeps the claim of its earliest candidate, and IDs are assigned in that order.
 
-  Options: `:next_id` (first ID to assign), `:wave` (index recorded on ideas).
+  Options: `:next_id` (first ID to assign), `:wave` (index recorded on ideas),
+  `:same_claim_cache` (see `new_cache/0`).
   Returns `{:ok, ideas, next_id}`.
   """
   @spec wave([candidate()], Models.t(), keyword()) ::
@@ -44,7 +45,12 @@ defmodule ThreadMap.Reconcile do
           sets =
             indexed
             |> neighbor_pairs(fn {{_, embedding}, _} -> embedding end, fn {_, index} -> index end)
-            |> merge_matching(claims, models, UnionFind.new(Map.keys(claims)))
+            |> merge_matching(
+              claims,
+              models,
+              UnionFind.new(Map.keys(claims)),
+              opts[:same_claim_cache]
+            )
 
           ideas =
             sets
@@ -105,7 +111,8 @@ defmodule ThreadMap.Reconcile do
   claim as the label. Summaries are never written here.
 
   Options: `:comment_texts` (comment ID to own text), `:comment_embeddings`
-  (comment ID to own-text vector, where matching computed one).
+  (comment ID to own-text vector, where matching computed one),
+  `:same_claim_cache` (see `new_cache/0`).
   """
   @spec cleanup([Idea.t()], %{String.t() => Assignment.t()}, Models.t(), keyword()) ::
           {[Idea.t()], %{String.t() => Assignment.t()}}
@@ -120,7 +127,12 @@ defmodule ThreadMap.Reconcile do
       ideas
       |> Enum.filter(& &1.embedding)
       |> neighbor_pairs(& &1.embedding, & &1.id)
-      |> merge_matching(claims, models, UnionFind.new(Map.keys(claims)))
+      |> merge_matching(
+        claims,
+        models,
+        UnionFind.new(Map.keys(claims)),
+        Keyword.get(opts, :same_claim_cache)
+      )
 
     by_id = Map.new(ideas, &{&1.id, &1})
 
@@ -158,11 +170,39 @@ defmodule ThreadMap.Reconcile do
     |> Enum.sort()
   end
 
-  defp merge_matching(pairs, claims, models, sets) do
+  @doc """
+  A cache of `same_claim` answers for one run, keyed by the unordered pair of
+  claim texts. The final cleanup compares many pairs a wave already compared;
+  the cache answers those without another model call. Pass it as
+  `:same_claim_cache` to `wave/3` and `cleanup/4`, and `delete_cache/1` it after.
+  """
+  def new_cache, do: :ets.new(:same_claim_cache, [:set, :public, read_concurrency: true])
+
+  def delete_cache(cache), do: :ets.delete(cache)
+
+  defp same_claim(models, left_claim, right_claim, nil),
+    do: Models.call(models, :matcher, & &1.same_claim(left_claim, right_claim))
+
+  defp same_claim(models, left_claim, right_claim, cache) do
+    key = Enum.sort([left_claim, right_claim])
+
+    case :ets.lookup(cache, key) do
+      [{^key, score}] ->
+        {:ok, score}
+
+      [] ->
+        with {:ok, score} <- same_claim(models, left_claim, right_claim, nil) do
+          :ets.insert(cache, {key, score})
+          {:ok, score}
+        end
+    end
+  end
+
+  defp merge_matching(pairs, claims, models, sets, cache) do
     pairs
     |> Task.async_stream(
       fn {left, right} ->
-        {left, right, Models.call(models, :matcher, & &1.same_claim(claims[left], claims[right]))}
+        {left, right, same_claim(models, claims[left], claims[right], cache)}
       end,
       ordered: true,
       max_concurrency: 16,

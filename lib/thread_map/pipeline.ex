@@ -57,7 +57,16 @@ defmodule ThreadMap.Pipeline do
     waves =
       if opts[:chunk_size], do: Waves.plan(thread, opts[:chunk_size]), else: Waves.plan(thread)
 
-    initial = %{ideas: [], next_id: 1, assignments: %{}, embeddings: %{}, failed: MapSet.new()}
+    same_claim_cache = Reconcile.new_cache()
+
+    initial = %{
+      ideas: [],
+      next_id: 1,
+      assignments: %{},
+      embeddings: %{},
+      failed: MapSet.new(),
+      same_claim_cache: same_claim_cache
+    }
 
     state =
       waves
@@ -79,6 +88,7 @@ defmodule ThreadMap.Pipeline do
       |> Map.put("details", PanelData.build(thread, graph, models))
 
     notify.({:cleanup_done, payload})
+    Reconcile.delete_cache(same_claim_cache)
     graph
   end
 
@@ -196,7 +206,11 @@ defmodule ThreadMap.Pipeline do
   end
 
   defp add_reconciled(state, candidates, index, models) do
-    case Reconcile.wave(candidates, models, next_id: state.next_id, wave: index) do
+    case Reconcile.wave(candidates, models,
+           next_id: state.next_id,
+           wave: index,
+           same_claim_cache: state.same_claim_cache
+         ) do
       {:ok, ideas, next_id} ->
         state |> add_ideas(ideas) |> Map.put(:next_id, next_id)
 
@@ -279,7 +293,8 @@ defmodule ThreadMap.Pipeline do
     {ideas, assignments} =
       Reconcile.cleanup(state.ideas, state.assignments, models,
         comment_texts: texts,
-        comment_embeddings: embeddings
+        comment_embeddings: embeddings,
+        same_claim_cache: state.same_claim_cache
       )
 
     sync_membership(%{state | ideas: ideas, assignments: assignments})

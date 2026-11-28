@@ -22,7 +22,10 @@
 
 ## refactors
 
-* [ ] can we trim down the number of requests we make to Jev at all?
+* [x] can we trim down the number of requests we make to Jev at all?
+    * −12% (3,121 → 2,735 on a 276-comment thread): relation + same-idea in one request, cached pair answers (ADR 0012)
+* [ ] probe bundling the claim choice (`propose`) into the reply's request (~8% fewer requests; adds the comment's sentences to shared state, so check for sway)
+* [ ] decide: real embeddings in jev mode (e.g. a small local model) to tighten shortlists; merge comparisons are ~70% of Jev requests
 
 
 ## ops

@@ -86,7 +86,48 @@ defmodule ThreadMap.Matching do
      }}
   end
 
+  # Adapters may export classify_and_score/2 to answer the relation and the
+  # same-idea scores in one request, since both read the same reply. The ideas
+  # are scored speculatively, before the relation is known; the decisions below
+  # are the same as the step-by-step path's. Not a behaviour callback, so plain
+  # adapters and mocks need not define it.
   defp classify_and_match(comment, context, snapshot, parent_ideas, models) do
+    if exports?(models.matcher, :classify_and_score, 2),
+      do: classify_and_match_bundled(comment, context, snapshot, parent_ideas, models),
+      else: classify_then_match(comment, context, snapshot, parent_ideas, models)
+  end
+
+  defp classify_and_match_bundled(comment, context, snapshot, parent_ideas, models) do
+    with {:ok, shortlist, embedding} <- shortlist(context, snapshot, parent_ideas, models),
+         claims = Enum.map(shortlist, &Idea.display_text/1),
+         {:ok, {probabilities, scores}} <-
+           Models.call(models, :matcher, & &1.classify_and_score(context, claims)) do
+      relation = top_relation(probabilities)
+      scores = shortlist |> Enum.map(& &1.id) |> Enum.zip(scores) |> Map.new()
+      parent_matches = scores |> Map.take(Enum.map(parent_ideas, & &1.id)) |> attached()
+
+      # A supporting reply joins the parent's ideas it matches, if any, before
+      # any other idea (as in supports/5).
+      idea_ids =
+        if relation == :supports and parent_matches != [],
+          do: parent_matches,
+          else: attached(scores)
+
+      case idea_ids do
+        [] ->
+          propose(comment, context, relation, embedding, models)
+
+        _ ->
+          {:ok,
+           %Result{assignment: assignment(comment, relation, idea_ids), embedding: embedding}}
+      end
+    end
+  end
+
+  defp exports?(module, function, arity),
+    do: Code.ensure_loaded?(module) and function_exported?(module, function, arity)
+
+  defp classify_then_match(comment, context, snapshot, parent_ideas, models) do
     with {:ok, probabilities} <- Models.call(models, :matcher, & &1.classify_relation(context)) do
       relation = top_relation(probabilities)
 
@@ -150,8 +191,7 @@ defmodule ThreadMap.Matching do
   defp score(_context, [], _models), do: {:ok, %{}}
 
   defp score(context, ideas, models) do
-    if Code.ensure_loaded?(models.matcher) and
-         function_exported?(models.matcher, :same_idea_many, 2) do
+    if exports?(models.matcher, :same_idea_many, 2) do
       claims = Enum.map(ideas, &Idea.display_text/1)
 
       with {:ok, scores} <- Models.call(models, :matcher, & &1.same_idea_many(context, claims)) do

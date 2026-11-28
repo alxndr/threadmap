@@ -34,9 +34,34 @@ defmodule ThreadMap.Models.Jev do
   @impl true
   def classify_relation(%Context{} = context) do
     with {:ok, answers} <-
-           ask(relation_state(context), %{"relation" => relation_question(context)}),
-         {:ok, probabilities} <- choice_probabilities(answers["relation"]) do
-      {:ok, Map.new(@relations, &{String.to_existing_atom(&1), Map.get(probabilities, &1, 0.0)})}
+           ask(relation_state(context), %{"relation" => relation_question(context)}) do
+      relation_probabilities(answers["relation"])
+    end
+  end
+
+  @doc """
+  The relation and the same-idea score for each claim, from one request when
+  the reply is not a comeback (the questions share the reply's state). A
+  comeback's relation question needs the earlier comment, which the same-idea
+  questions must not see, so it takes two requests.
+  """
+  def classify_and_score(%Context{earlier_own_text: nil} = context, claims) do
+    questions =
+      claims
+      |> claim_questions()
+      |> Map.put("relation", Questions.relation())
+
+    with {:ok, answers} <- ask(reply_state(context), questions),
+         {:ok, probabilities} <- relation_probabilities(answers["relation"]),
+         {:ok, scores} <- claim_scores(answers, claims) do
+      {:ok, {probabilities, scores}}
+    end
+  end
+
+  def classify_and_score(%Context{} = context, claims) do
+    with {:ok, probabilities} <- classify_relation(context),
+         {:ok, scores} <- if(claims == [], do: {:ok, []}, else: same_idea_many(context, claims)) do
+      {:ok, {probabilities, scores}}
     end
   end
 
@@ -47,24 +72,35 @@ defmodule ThreadMap.Models.Jev do
 
   @doc "Scores one comment against several claims in a single request."
   def same_idea_many(%Context{} = context, claims) do
-    questions =
-      claims
-      |> Enum.with_index()
-      |> Map.new(fn {claim, index} -> {"claim_#{index}", Questions.same_idea(claim)} end)
+    with {:ok, answers} <- ask(reply_state(context), claim_questions(claims)) do
+      claim_scores(answers, claims)
+    end
+  end
 
-    with {:ok, answers} <- ask(reply_state(context), questions) do
-      claims
-      |> Enum.with_index()
-      |> Enum.reduce_while({:ok, []}, fn {_claim, index}, {:ok, scores} ->
-        case noul(answers["claim_#{index}"]) do
-          {:ok, score} -> {:cont, {:ok, [score | scores]}}
-          error -> {:halt, error}
-        end
-      end)
-      |> then(fn
-        {:ok, scores} -> {:ok, Enum.reverse(scores)}
-        error -> error
-      end)
+  defp claim_questions(claims) do
+    claims
+    |> Enum.with_index()
+    |> Map.new(fn {claim, index} -> {"claim_#{index}", Questions.same_idea(claim)} end)
+  end
+
+  defp claim_scores(answers, claims) do
+    claims
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {_claim, index}, {:ok, scores} ->
+      case noul(answers["claim_#{index}"]) do
+        {:ok, score} -> {:cont, {:ok, [score | scores]}}
+        error -> {:halt, error}
+      end
+    end)
+    |> then(fn
+      {:ok, scores} -> {:ok, Enum.reverse(scores)}
+      error -> error
+    end)
+  end
+
+  defp relation_probabilities(answer) do
+    with {:ok, probabilities} <- choice_probabilities(answer) do
+      {:ok, Map.new(@relations, &{String.to_existing_atom(&1), Map.get(probabilities, &1, 0.0)})}
     end
   end
 
