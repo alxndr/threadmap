@@ -37,6 +37,9 @@ defmodule ThreadMap.Sources.Discourse do
   @impl true
   def fetch_seconds(count), do: 1 + div(count, @batch_size * @concurrency)
 
+  @impl true
+  def thread_url(id), do: "#{@base_url}/t/#{id}"
+
   @doc "The topic ID in a topic link (`/t/<slug>/<id>`, `/t/<id>`, optionally ending in a post number)."
   @impl true
   def parse_url(%URI{host: @host, path: path}) do

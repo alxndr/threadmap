@@ -30,6 +30,9 @@ defmodule ThreadMap.Sources.Lobsters do
   @impl true
   def fetch_seconds(_count), do: 1
 
+  @impl true
+  def thread_url(id), do: "#{@base_url}/s/#{id}"
+
   @doc "The story ID in a Lobsters story link (`lobste.rs/s/<id>` or `lobste.rs/s/<id>/<title>`)."
   @impl true
   def parse_url(%URI{host: host, path: path}) when host in ["lobste.rs", "www.lobste.rs"] do

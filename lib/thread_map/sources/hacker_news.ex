@@ -29,6 +29,9 @@ defmodule ThreadMap.Sources.HackerNews do
   @impl true
   def fetch_seconds(count), do: max(1, div(count, @fetch_rate_per_second))
 
+  @impl true
+  def thread_url(id), do: "https://news.ycombinator.com/item?id=#{id}"
+
   @doc "The item ID in an HN thread link (`news.ycombinator.com/item?id=...`)."
   @impl true
   def parse_url(%URI{} = uri) do

@@ -47,17 +47,40 @@ defmodule ThreadMapWeb.ThreadLive do
      )}
   end
 
+  # The page's own address names the thread (`/?url=<thread link>`), so it can
+  # be shared: whoever opens it gets the cached map, or Confirm when their
+  # browser has none. Pasting a link or picking an example moves the address
+  # there, and every lookup starts here.
   @impl true
-  # A shared link: ?id=<thread id>, plus &site=<platform> for sites other than HN.
-  def handle_params(%{"id" => story_id} = params, _uri, socket)
-      when socket.assigns.story_id != story_id do
-    case Sources.by_platform(Map.get(params, "site", "hacker_news")) do
-      {:ok, source} -> {:noreply, begin_lookup(socket, source, story_id)}
-      :error -> {:noreply, socket}
+  def handle_params(%{"url" => url}, _uri, socket) do
+    case Sources.parse_url(url) do
+      {:ok, source, story_id} ->
+        if {source, story_id} == {socket.assigns.source, socket.assigns.story_id},
+          do: {:noreply, socket},
+          else: {:noreply, begin_lookup(socket, source, story_id)}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> reset()
+         |> assign(error: reason, url_form: to_form(%{"url" => url}, as: :thread))}
     end
   end
 
-  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+  # Links shared before `?url=`: `?id=<thread id>`, plus `&site=<platform>`
+  # for sites other than Hacker News.
+  def handle_params(%{"id" => story_id} = params, _uri, socket) do
+    case Sources.by_platform(Map.get(params, "site", "hacker_news")) do
+      {:ok, source} ->
+        {:noreply, push_patch(socket, to: thread_path(source, story_id), replace: true)}
+
+      :error ->
+        {:noreply, reset(socket)}
+    end
+  end
+
+  # No thread in the address (the bare page, or Back from a thread): the input.
+  def handle_params(_params, _uri, socket), do: {:noreply, reset(socket)}
 
   # -- Input and Confirm ------------------------------------------------------
 
@@ -65,7 +88,7 @@ defmodule ThreadMapWeb.ThreadLive do
   def handle_event("submit_url", %{"thread" => %{"url" => url}}, socket) do
     case Sources.parse_url(url) do
       {:ok, source, story_id} ->
-        {:noreply, begin_lookup(socket, source, story_id)}
+        {:noreply, push_patch(socket, to: thread_path(source, story_id))}
 
       {:error, reason} ->
         {:noreply, assign(socket, error: reason, url_form: to_form(%{"url" => url}, as: :thread))}
@@ -74,7 +97,7 @@ defmodule ThreadMapWeb.ThreadLive do
 
   def handle_event("try_example", %{"site" => site, "id" => story_id}, socket) do
     case Sources.by_platform(site) do
-      {:ok, source} -> {:noreply, begin_lookup(socket, source, story_id)}
+      {:ok, source} -> {:noreply, push_patch(socket, to: thread_path(source, story_id))}
       :error -> {:noreply, socket}
     end
   end
@@ -117,12 +140,8 @@ defmodule ThreadMapWeb.ThreadLive do
      )}
   end
 
-  def handle_event("start_over", _params, socket) do
-    {:noreply,
-     socket
-     |> unsubscribe()
-     |> assign(stage: :input, source: nil, story_id: nil, payload: nil, error: nil)}
-  end
+  def handle_event("start_over", _params, socket),
+    do: {:noreply, push_patch(socket, to: ~p"/")}
 
   # -- Graph interaction ------------------------------------------------------
 
@@ -219,6 +238,21 @@ defmodule ThreadMapWeb.ThreadLive do
   end
 
   # -- Helpers ----------------------------------------------------------------
+
+  defp thread_path(source, story_id), do: ~p"/?#{[url: source.thread_url(story_id)]}"
+
+  defp reset(socket) do
+    socket
+    |> unsubscribe()
+    |> assign(
+      stage: :input,
+      source: nil,
+      story_id: nil,
+      payload: nil,
+      error: nil,
+      page_title: "Map a comment thread"
+    )
+  end
 
   defp begin_lookup(socket, source, story_id) do
     socket

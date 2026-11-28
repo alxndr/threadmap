@@ -37,6 +37,12 @@ defmodule ThreadMap.Sources.Bluesky do
   @impl true
   def fetch_seconds(count), do: 2 + div(count, 500)
 
+  @impl true
+  def thread_url(id) do
+    [actor, rkey] = String.split(id, "/", parts: 2)
+    "https://bsky.app/profile/#{actor}/post/#{rkey}"
+  end
+
   @doc "`<handle or DID>/<post key>` from a post link (`bsky.app/profile/<who>/post/<key>`)."
   @impl true
   def parse_url(%URI{host: host, path: path}) when host in ["bsky.app", "www.bsky.app"] do

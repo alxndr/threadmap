@@ -64,6 +64,49 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     Scripted.allow(view.pid)
   end
 
+  defp thread_path(url), do: ~p"/?#{[url: url]}"
+
+  describe "the thread link in the address" do
+    test "pasting a link moves the address to ?url=, so it can be shared", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      view
+      |> form("#url-form", thread: %{url: "news.ycombinator.com/item?id=100&p=2"})
+      |> render_submit()
+
+      assert_patch(view, thread_path("https://news.ycombinator.com/item?id=100"))
+      assert_push_event(view, "cache:lookup", %{platform: "hacker_news", id: "100"})
+    end
+
+    test "opening a ?url= link looks the thread up", %{conn: conn} do
+      {:ok, view, _html} = live(conn, thread_path("https://lobste.rs/s/abc123"))
+      assert_push_event(view, "cache:lookup", %{platform: "lobsters", id: "abc123"})
+    end
+
+    test "a ?url= link to an unsupported site explains, with the link kept in the field",
+         %{conn: conn} do
+      {:ok, view, _html} = live(conn, thread_path("https://example.com/post/1"))
+      assert render(view) =~ "a supported site"
+      assert has_element?(view, "#url-form input[value='https://example.com/post/1']")
+    end
+
+    test "links shared as ?id= move to ?url=", %{conn: conn} do
+      assert {:error, {:live_redirect, %{to: to}}} = live(conn, ~p"/?id=100")
+      assert to == thread_path("https://news.ycombinator.com/item?id=100")
+
+      assert {:error, {:live_redirect, %{to: to}}} = live(conn, ~p"/?site=lobsters&id=abc123")
+      assert to == thread_path("https://lobste.rs/s/abc123")
+    end
+
+    test "New thread returns to the bare page and the input", %{conn: conn} do
+      {:ok, view, _html} = live(conn, thread_path("https://news.ycombinator.com/item?id=100"))
+      render_hook(view, "cache_result", %{"found" => true, "thread" => %{"title" => "T"}})
+      view |> element("button", "New thread") |> render_click()
+      assert_patch(view, ~p"/")
+      assert has_element?(view, "#url-form")
+    end
+  end
+
   test "rejects an unsupported URL with a reason", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
@@ -126,7 +169,7 @@ defmodule ThreadMapWeb.ThreadLiveTest do
   end
 
   test "a cached result skips Confirm and opens with a refresh option", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?id=100")
+    {:ok, view, _html} = live(conn, thread_path("https://news.ycombinator.com/item?id=100"))
 
     thread = %{
       "id" => "100",
@@ -146,7 +189,7 @@ defmodule ThreadMapWeb.ThreadLiveTest do
   end
 
   test "keeps only the thread header, not the comments, in server state", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?id=100")
+    {:ok, view, _html} = live(conn, thread_path("https://news.ycombinator.com/item?id=100"))
     allow(view)
     render_hook(view, "cache_result", %{"found" => false})
     render_async(view)
@@ -160,7 +203,7 @@ defmodule ThreadMapWeb.ThreadLiveTest do
   end
 
   test "the final payload carries the popups' data, and search goes to the browser", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/?id=100")
+    {:ok, view, _html} = live(conn, thread_path("https://news.ycombinator.com/item?id=100"))
     allow(view)
     render_hook(view, "cache_result", %{"found" => false})
     render_async(view)

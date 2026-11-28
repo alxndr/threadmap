@@ -26,6 +26,9 @@ defmodule ThreadMap.Source do
   @doc "The thread ID in a link to one of this site's threads, or `:error`."
   @callback parse_url(URI.t()) :: {:ok, String.t()} | :error
 
+  @doc "The canonical link to a thread, which `parse_url/1` reads back to the same ID."
+  @callback thread_url(id :: String.t()) :: String.t()
+
   @doc "Title and comment count, cheaply, for the Confirm step."
   @callback summary(id :: String.t(), opts :: keyword()) :: {:ok, summary()} | {:error, term()}
 
