@@ -34,3 +34,4 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0013](0013-radial-tree-layout.md) | Radial tree layout instead of forces | Accepted |
 | [0014](0014-thread-sources.md) | One module per site behind a `Source` behaviour | Accepted |
 | [0015](0015-kglw-forum.md) | Reading forum.kglw.net, and no other Discourse forum | Accepted |
+| [0016](0016-bluesky.md) | Reading Bluesky threads from the public API | Accepted |

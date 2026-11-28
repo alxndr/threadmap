@@ -49,3 +49,6 @@ config :thread_map, ThreadMap.Sources.Lobsters,
 
 config :thread_map, ThreadMap.Sources.Discourse,
   req_options: [plug: {Req.Test, ThreadMap.Sources.Discourse}, retry: false]
+
+config :thread_map, ThreadMap.Sources.Bluesky,
+  req_options: [plug: {Req.Test, ThreadMap.Sources.Bluesky}, retry: false]

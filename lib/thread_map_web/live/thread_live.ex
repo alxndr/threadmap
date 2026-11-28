@@ -20,7 +20,8 @@ defmodule ThreadMapWeb.ThreadLive do
     {"hacker_news", "22918980",
      "Ask HN: I'm a software engineer going blind, how should I prepare?"},
     {"lobsters", "afxeri", "Lobsters: Taking Email Back"},
-    {"kglw_forum", "1133", "forum.kglw.net: What album are you listening to right now?"}
+    {"kglw_forum", "1133", "forum.kglw.net: What album are you listening to right now?"},
+    {"bluesky", "bsky.app/3n2opitxdyc2j", "Bluesky: @bsky.app announces v1.138"}
   ]
 
   @impl true
