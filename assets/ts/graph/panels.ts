@@ -17,7 +17,7 @@ export interface IdeaPanel {
   keyPoints: { text: string; author: string; permalink: string }[];
   keyPointsNote: string | null;
   /** One entry per neighbouring idea, with replies in both directions together. */
-  connections: { idea: string; summary: string }[];
+  connections: { ideaId: number; idea: string; summary: string }[];
   membersTitle: string;
   members: { author: string; time: string; permalink: string; text: string }[];
 }
@@ -76,7 +76,7 @@ export function ideaPanel(payload: GraphPayload, ideaId: number): IdeaPanel | nu
       ...(incoming ? [`${towardThis[incoming.type]} (${plural(incoming.replyCount, "reply", "replies")})`] : []),
       ...(outgoing ? [`${fromThis[outgoing.type]} (${plural(outgoing.replyCount, "reply", "replies")})`] : []),
     ];
-    return { idea: label(neighbourId), summary: parts.join(" · ") };
+    return { ideaId: neighbourId, idea: label(neighbourId), summary: parts.join(" · ") };
   });
 
   const details = payload.details;

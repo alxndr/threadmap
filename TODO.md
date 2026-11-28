@@ -2,8 +2,8 @@
 
 ## features
 
-* [ ] make a node grayed-out and/or italics after a user clicks on it to open up the popup
-    * [ ] link to other-node popups from the Connections list of a node popup
+* [x] make a node grayed-out and/or italics after a user clicks on it to open up the popup
+    * [x] link to other-node popups from the Connections list of a node popup
 * [ ] support more sites
     * [ ] lobste.rs
     * [ ] forum.kglw.net
@@ -24,7 +24,11 @@
 
 * [x] can we trim down the number of requests we make to Jev at all?
     * −12% (3,121 → 2,735 on a 276-comment thread): relation + same-idea in one request, cached pair answers (ADR 0012)
-* [ ] probe bundling the claim choice (`propose`) into the reply's request (~8% fewer requests; adds the comment's sentences to shared state, so check for sway)
+* [ ] probe bundling the claim choice (`propose`) into the reply's request (left for now; worth it mainly if analysis speed matters)
+    * gain: ~8% fewer requests (82% of replies match no idea, so need a claim choice), and one round trip per reply instead of two in a row
+    * risk: the shared state gains the comment's numbered sentences, which may sway the relation and same-idea answers (the threshold was tuned without them); the claim questions would also see quoted text, and their wording would point at `reply.own_words`
+    * cost: the claim choice is asked even for the ~18% of replies that match an idea; only when Jev is both matcher and proposer; comebacks still take two requests
+    * test: ~300 real replies asked bundled and unbundled; compare how often relation, matches and chosen sentence change against run-to-run noise (~1,000 requests)
 * [ ] decide: real embeddings in jev mode (e.g. a small local model) to tighten shortlists; merge comparisons are ~70% of Jev requests
 
 

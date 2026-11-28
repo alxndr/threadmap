@@ -78,8 +78,8 @@ export function breakdownLabel(byType: Record<RelationType, number>): string {
     .join(", ");
 }
 
-const ideaNodeId = (id: number) => `idea:${id}`;
-const foldedNodeId = (under: number | "unconnected") => `folded:${under}`;
+export const ideaNodeId = (id: number) => `idea:${id}`;
+export const foldedNodeId = (under: number | "unconnected") => `folded:${under}`;
 
 export function buildView(payload: GraphPayload, minEdgeWeight = DEFAULT_MIN_EDGE_WEIGHT): GraphView {
   const visibleIdeas = payload.ideas.filter((idea) => idea.visible).sort((a, b) => a.id - b.id);

@@ -43,7 +43,7 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
   close.addEventListener("click", closePopup);
 
   const body = el("div", "pr-8 space-y-4 text-sm");
-  if (panel.kind === "idea") renderIdea(body, panel, titleId);
+  if (panel.kind === "idea") renderIdea(body, panel, titleId, handlers);
   else if (panel.kind === "edge") renderEdge(body, panel, titleId);
   else renderFolded(body, panel, titleId, handlers);
 
@@ -59,7 +59,7 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
   close.focus();
 }
 
-function renderIdea(body: HTMLElement, panel: IdeaPanel, titleId: string) {
+function renderIdea(body: HTMLElement, panel: IdeaPanel, titleId: string, handlers: Handlers) {
   const header = el("div");
   header.append(title(panel.title, titleId), el("p", "text-base-content/70", panel.countsLine));
   if (panel.repliesToDeleted) header.append(el("p", "text-base-content/70", panel.repliesToDeleted));
@@ -82,7 +82,7 @@ function renderIdea(body: HTMLElement, panel: IdeaPanel, titleId: string) {
     const connections = section("Connections");
     for (const connection of panel.connections) {
       const line = el("p");
-      line.append(el("span", "font-medium", connection.idea), " ", el("span", "text-base-content/70", connection.summary));
+      line.append(ideaButton(connection.ideaId, connection.idea, "font-medium", handlers), " ", el("span", "text-base-content/70", connection.summary));
       connections.append(line);
     }
     body.append(connections);
@@ -127,14 +127,19 @@ function renderFolded(body: HTMLElement, panel: FoldedPanel, titleId: string, ha
   const list = el("ul", "space-y-1");
   for (const idea of panel.ideas) {
     const item = el("li");
-    const open = el("button", "link link-hover text-left", idea.label);
-    open.setAttribute("type", "button");
-    open.dataset.ideaId = String(idea.id);
-    open.addEventListener("click", () => handlers.onOpenIdea(idea.id));
-    item.append(open, " ", el("span", "text-base-content/60", idea.counts));
+    item.append(ideaButton(idea.id, idea.label, "", handlers), " ", el("span", "text-base-content/60", idea.counts));
     list.append(item);
   }
   body.append(list);
+}
+
+// A label that opens that idea's popup in place of this one.
+function ideaButton(ideaId: number, label: string, className: string, handlers: Handlers) {
+  const button = el("button", `link link-hover text-left ${className}`.trim(), label);
+  button.setAttribute("type", "button");
+  button.dataset.ideaId = String(ideaId);
+  button.addEventListener("click", () => handlers.onOpenIdea(ideaId));
+  return button;
 }
 
 function title(text: string, id: string) {

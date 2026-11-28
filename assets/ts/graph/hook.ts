@@ -9,8 +9,9 @@ import { clearLegacy, loadResult, purgeExpired, saveResult } from "./cache";
 import { packAround, stretchToAspect } from "./fill";
 import { edgePanel, foldedPanel, ideaPanel, searchIdeas, type Panel } from "./panels";
 import { closePopup, showPopup } from "./popup";
+import { loadVisited, purgeVisited, saveVisited } from "./visited";
 import type { GraphPayload } from "./types";
-import { buildView, DEFAULT_MIN_EDGE_WEIGHT, type GraphView } from "./view_model";
+import { buildView, DEFAULT_MIN_EDGE_WEIGHT, foldedNodeId, ideaNodeId, type GraphView } from "./view_model";
 
 cytoscape.use(fcose);
 
@@ -24,15 +25,19 @@ type GraphHook = HookContext & {
   cy?: Core;
   resizeObserver?: ResizeObserver;
   payload?: GraphPayload;
+  // Circles whose popup the reader has opened, by node ID (visited.ts).
+  visited: Set<string>;
   minWeight: number;
   render(fit: boolean): void;
 };
 
 const LIGHT = {
   node: "#f4f4f5", border: "#71717a", text: "#18181b", accent: "#4f46e5", edge: "#52525b", background: "#ffffff",
+  visitedText: "#71717a",
 };
 const DARK = {
   node: "#27272a", border: "#a1a1aa", text: "#f4f4f5", accent: "#818cf8", edge: "#a1a1aa", background: "#1d232a",
+  visitedText: "#a1a1aa",
 };
 
 // The layout's theme toggle sets data-theme; "system" follows the OS.
@@ -52,6 +57,7 @@ const lineStyle: Record<string, string> = { rebuts: "solid", extends: "dashed", 
 export const ThreadGraph = {
   mounted(this: GraphHook) {
     this.minWeight = Number(this.el.dataset.minWeight ?? DEFAULT_MIN_EDGE_WEIGHT);
+    this.visited = new Set();
     const canvas = this.el.querySelector<HTMLElement>("[data-canvas]") ?? this.el;
     // Cytoscape cannot parse the theme's oklch() colours, so use explicit palettes.
     const palette = isDark() ? DARK : LIGHT;
@@ -84,6 +90,11 @@ export const ThreadGraph = {
           },
         },
         { selector: "node[kind = 'folded']", style: { "border-style": "dashed", "background-opacity": 0.5 } },
+        // Opened before, like a visited link: italic, muted text, a fainter fill.
+        {
+          selector: "node.visited",
+          style: { "font-style": "italic", "font-weight": 500, color: color("visitedText"), "background-opacity": 0.55 },
+        },
         { selector: "node.match", style: { "border-width": 3, "border-color": color("accent"), "border-opacity": 1 } },
         { selector: "node:selected", style: { "border-width": 3, "border-opacity": 1 } },
         {
@@ -120,20 +131,38 @@ export const ThreadGraph = {
     });
     this.resizeObserver.observe(canvas);
 
-    const open = (panel: Panel | null | undefined) => {
-      if (panel) showPopup(this.el, panel, { onOpenIdea: (id) => open(this.payload && ideaPanel(this.payload, id)) });
+    const markVisited = (nodeId: string) => {
+      if (!this.payload || this.visited.has(nodeId)) return;
+      this.visited.add(nodeId);
+      this.cy?.getElementById(nodeId).addClass("visited");
+      saveVisited(this.payload.thread, this.visited);
     };
+
+    const openIdea = (ideaId: number) => {
+      const panel = this.payload && ideaPanel(this.payload, ideaId);
+      if (!panel) return;
+      markVisited(ideaNodeId(ideaId));
+      open(panel);
+    };
+
+    const open = (panel: Panel) => showPopup(this.el, panel, { onOpenIdea: openIdea });
 
     this.cy.on("tap", "node", (event) => {
       if (!this.payload) return;
       const data = event.target.data();
-      open(data.kind === "idea" ? ideaPanel(this.payload, data.ideaId) : foldedPanel(this.payload, data.under));
+      if (data.kind === "idea") return openIdea(data.ideaId);
+      const panel = foldedPanel(this.payload, data.under);
+      if (!panel) return;
+      markVisited(foldedNodeId(data.under));
+      open(panel);
     });
 
     this.cy.on("tap", "edge", (event) => {
       if (!this.payload) return;
       const data = event.target.data();
-      open(data.type === "folded" ? foldedPanel(this.payload, data.under) : edgePanel(this.payload, data.fromIdea, data.toIdea));
+      const panel =
+        data.type === "folded" ? foldedPanel(this.payload, data.under) : edgePanel(this.payload, data.fromIdea, data.toIdea);
+      if (panel) open(panel);
     });
 
     this.cy.on("mouseover", "node", (event) => (canvas.title = event.target.data("hoverTitle")));
@@ -146,6 +175,7 @@ export const ThreadGraph = {
         closePopup();
       }
       const first = !this.payload || this.payload.thread.id !== payload.thread.id;
+      if (first || this.payload?.thread.fetchedAt !== payload.thread.fetchedAt) this.visited = loadVisited(payload.thread);
       this.payload = payload;
       this.render(first || payload.final);
     };
@@ -173,6 +203,7 @@ export const ThreadGraph = {
     // hears that it was found, plus the thread header it shows.
     clearLegacy();
     purgeExpired();
+    purgeVisited();
     this.handleEvent("cache:lookup", async ({ platform, id }: { platform: string; id: string }) => {
       const cached = await loadResult(platform, id);
       if (cached) {
@@ -193,6 +224,9 @@ export const ThreadGraph = {
     const previous = new Map(this.cy.nodes().map((node) => [node.id(), { ...node.position() }] as const));
     this.cy.elements().remove();
     this.cy.add(toElements(view));
+    this.cy.nodes().forEach((node) => {
+      node.toggleClass("visited", this.visited.has(node.id()));
+    });
 
     const incremental = previous.size > 0;
     if (incremental) {

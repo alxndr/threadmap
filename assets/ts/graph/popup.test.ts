@@ -10,7 +10,7 @@ const idea: IdeaPanel = {
   repliesToDeleted: null,
   keyPoints: [{ text: "<img src=x onerror=alert(1)> Juniors stall.", author: "alice", permalink: "https://hn/c1" }],
   keyPointsNote: null,
-  connections: [{ idea: "Docs fix it.", summary: "rebutted this idea (4 replies)" }],
+  connections: [{ ideaId: 2, idea: "Docs fix it.", summary: "rebutted this idea (4 replies)" }],
   membersTitle: "The comment",
   members: [{ author: "mallory", time: "", permalink: "javascript:alert(1)", text: "<script>alert(1)</script>" }],
 };
@@ -68,6 +68,13 @@ describe("popup", () => {
     showPopup(el, { ...idea, title: "Second" }, { onOpenIdea: () => {} });
     expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
     expect(document.querySelector("[role=dialog]")!.textContent).toContain("Second");
+  });
+
+  it("a connection's idea opens its own popup", () => {
+    const onOpenIdea = vi.fn();
+    showPopup(host(), idea, { onOpenIdea });
+    (document.querySelector("[data-idea-id='2']") as HTMLButtonElement).click();
+    expect(onOpenIdea).toHaveBeenCalledWith(2);
   });
 
   it("a folded group's ideas open their own popup", () => {
