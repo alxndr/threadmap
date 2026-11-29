@@ -2,6 +2,9 @@
 
 ## features
 
+* [x] mobile UX  no good with lots of content in popup
+    * the close button now stays in a bar pinned to the top of the sheet; Connections shows the 5 busiest, then "Show all N"
+    * [ ] next on phones: a big map fits the screen with circles too small to read; consider starting zoomed in on the busiest group, or a list view (PRD F11)
 * [x] make a node grayed-out and/or italics after a user clicks on it to open up the popup
     * [x] link to other-node popups from the Connections list of a node popup
 * [x] support more sites

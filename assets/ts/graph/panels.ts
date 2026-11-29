@@ -17,6 +17,7 @@ export interface IdeaPanel {
   keyPoints: { text: string; author: string; permalink: string }[];
   keyPointsNote: string | null;
   /** One entry per neighbouring idea, with replies in both directions together. */
+  /** Busiest first: most replies in both directions together. */
   connections: { ideaId: number; idea: string; summary: string }[];
   membersTitle: string;
   members: { author: string; time: string; permalink: string; text: string }[];
@@ -71,13 +72,18 @@ export function ideaPanel(payload: GraphPayload, ideaId: number): IdeaPanel | nu
   const share = total > 0 ? `, ${Math.round((1000 * idea.comments) / total) / 10}% of the thread` : "";
   const label = (id: number) => ideaById(payload, id)?.label ?? `Idea ${id}`;
 
-  const connections = connectionsOf(payload, ideaId).map(({ neighbourId, incoming, outgoing }) => {
-    const parts = [
-      ...(incoming ? [`${towardThis[incoming.type]} (${plural(incoming.replyCount, "reply", "replies")})`] : []),
-      ...(outgoing ? [`${fromThis[outgoing.type]} (${plural(outgoing.replyCount, "reply", "replies")})`] : []),
-    ];
-    return { ideaId: neighbourId, idea: label(neighbourId), summary: parts.join(" · ") };
-  });
+  const connections = connectionsOf(payload, ideaId)
+    .map(({ neighbourId, incoming, outgoing }, order) => {
+      const parts = [
+        ...(incoming ? [`${towardThis[incoming.type]} (${plural(incoming.replyCount, "reply", "replies")})`] : []),
+        ...(outgoing ? [`${fromThis[outgoing.type]} (${plural(outgoing.replyCount, "reply", "replies")})`] : []),
+      ];
+      const replies = (incoming?.replyCount ?? 0) + (outgoing?.replyCount ?? 0);
+      return { order, replies, connection: { ideaId: neighbourId, idea: label(neighbourId), summary: parts.join(" · ") } };
+    })
+    // Busiest first, so a long list can show only its top few; ties keep edge order.
+    .sort((a, b) => b.replies - a.replies || a.order - b.order)
+    .map(({ connection }) => connection);
 
   const details = payload.details;
   const ideaDetails = details?.ideas[String(ideaId)];

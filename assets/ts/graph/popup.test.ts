@@ -32,7 +32,8 @@ describe("popup", () => {
     const dialog = document.querySelector("[role=dialog]")!;
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)!.textContent).toBe("Remote work hurts mentoring.");
-    expect(dialog.textContent).toContain("Docs fix it. rebutted this idea (4 replies)");
+    expect(dialog.textContent).toContain("Docs fix it.");
+    expect(dialog.textContent).toContain("rebutted this idea (4 replies)");
   });
 
   it("shows comment text as text, never as markup", () => {
@@ -68,6 +69,30 @@ describe("popup", () => {
     showPopup(el, { ...idea, title: "Second" }, { onOpenIdea: () => {} });
     expect(document.querySelectorAll("[role=dialog]")).toHaveLength(1);
     expect(document.querySelector("[role=dialog]")!.textContent).toContain("Second");
+  });
+
+  it("long connection lists show the first five, and the rest on request", () => {
+    const many = {
+      ...idea,
+      connections: Array.from({ length: 8 }, (_, i) => ({ ideaId: 10 + i, idea: `Idea ${i}`, summary: "extended this idea (1 reply)" })),
+    };
+    showPopup(host(), many, { onOpenIdea: () => {} });
+    const visible = () => [...document.querySelectorAll("[role=dialog] li")].filter((li) => !(li as HTMLElement).hidden && li.querySelector("[data-idea-id]"));
+    expect(visible()).toHaveLength(5);
+    (document.querySelector("[data-show-all]") as HTMLButtonElement).click();
+    expect(visible()).toHaveLength(8);
+    expect(document.querySelector("[data-show-all]")).toBeNull();
+  });
+
+  it("short connection lists have no Show all button", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    expect(document.querySelector("[data-show-all]")).toBeNull();
+  });
+
+  it("keeps the close button in a bar that stays at the top while scrolling", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    const close = document.querySelector("button[aria-label=Close]")!;
+    expect(close.parentElement!.className).toContain("sticky");
   });
 
   it("a connection's idea opens its own popup", () => {

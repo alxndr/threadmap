@@ -10,6 +10,8 @@ interface Handlers {
 }
 
 let current: { root: HTMLElement; onKey: (event: KeyboardEvent) => void } | null = null;
+// Connections listed before "Show all"; the busiest come first (panels.ts).
+const SHOWN_CONNECTIONS = 5;
 let titleCounter = 0;
 
 export function closePopup() {
@@ -31,23 +33,28 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
 
   const dialog = el(
     "div",
-    "relative w-full max-h-[85vh] overflow-y-auto rounded-t-box bg-base-100 p-5 shadow-xl sm:max-w-xl sm:rounded-box",
+    "relative w-full max-h-[85vh] overflow-y-auto overscroll-contain rounded-t-box bg-base-100 px-5 pb-5 shadow-xl sm:max-w-xl sm:rounded-box",
   );
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-modal", "true");
   dialog.setAttribute("aria-labelledby", titleId);
 
-  const close = el("button", "btn btn-sm btn-circle btn-ghost absolute right-3 top-3", "✕");
+  // A bar that stays at the top while the sheet scrolls, so closing is always
+  // one tap away on a phone; the handle marks it as a sheet.
+  const bar = el("div", "sticky top-0 z-10 -mx-5 mb-1 flex h-11 items-center justify-center bg-base-100 px-3");
+  bar.append(el("span", "h-1 w-10 rounded-full bg-base-content/20 sm:invisible"));
+  const close = el("button", "btn btn-sm btn-circle btn-ghost absolute right-2 top-1.5", "✕");
   close.setAttribute("type", "button");
   close.setAttribute("aria-label", "Close");
   close.addEventListener("click", closePopup);
+  bar.append(close);
 
-  const body = el("div", "pr-8 space-y-4 text-sm");
+  const body = el("div", "space-y-4 text-sm");
   if (panel.kind === "idea") renderIdea(body, panel, titleId, handlers);
   else if (panel.kind === "edge") renderEdge(body, panel, titleId);
   else renderFolded(body, panel, titleId, handlers);
 
-  dialog.append(close, body);
+  dialog.append(bar, body);
   root.append(backdrop, dialog);
   host.appendChild(root);
 
@@ -79,11 +86,25 @@ function renderIdea(body: HTMLElement, panel: IdeaPanel, titleId: string, handle
   body.append(keyPoints);
 
   if (panel.connections.length > 0) {
-    const connections = section("Connections");
-    for (const connection of panel.connections) {
-      const line = el("p");
-      line.append(ideaButton(connection.ideaId, connection.idea, "font-medium", handlers), " ", el("span", "text-base-content/70", connection.summary));
-      connections.append(line);
+    const connections = section(`Connections (${panel.connections.length})`);
+    const list = el("ul", "divide-y divide-base-300");
+    panel.connections.forEach((connection, index) => {
+      const item = el("li", "py-2");
+      item.append(ideaButton(connection.ideaId, connection.idea, "block font-medium", handlers), el("span", "text-base-content/70", connection.summary));
+      // Long lists start with the busiest few; the rest are one tap away.
+      if (index >= SHOWN_CONNECTIONS) item.hidden = true;
+      list.append(item);
+    });
+    connections.append(list);
+    if (panel.connections.length > SHOWN_CONNECTIONS) {
+      const more = el("button", "btn btn-sm btn-ghost w-full", `Show all ${panel.connections.length} connections`);
+      more.setAttribute("type", "button");
+      more.dataset.showAll = "";
+      more.addEventListener("click", () => {
+        list.querySelectorAll("li").forEach((item) => (item.hidden = false));
+        more.remove();
+      });
+      connections.append(more);
     }
     body.append(connections);
   }

@@ -59,6 +59,14 @@ describe("ideaPanel", () => {
     ]);
   });
 
+  it("lists the busiest connections first", () => {
+    const edges = [
+      { from: 2, to: 1, type: "rebuts" as const, replyCount: 1, byType: { ...zero, rebuts: 1 } },
+      { from: 3, to: 1, type: "extends" as const, replyCount: 5, byType: { ...zero, extends: 5 } },
+    ];
+    expect(ideaPanel({ ...payload, edges }, 1)!.connections.map((c) => c.ideaId)).toEqual([3, 2]);
+  });
+
   it("lists one-way connections, including weak ones hidden from the graph", () => {
     const oneWay = { ...payload, edges: [payload.edges[0], { from: 3, to: 1, type: "extends" as const, replyCount: 1, byType: { ...zero, extends: 1 } }] };
     expect(ideaPanel(oneWay, 1)!.connections).toEqual([
