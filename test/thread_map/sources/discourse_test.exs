@@ -27,19 +27,32 @@ defmodule ThreadMap.Sources.DiscourseTest do
   }
 
   describe "parse_url via ThreadMap.Sources" do
-    test "accepts topic links, with or without slug and post number" do
-      for url <- [
-            "https://forum.kglw.net/t/king-gizzard-heardle/685",
-            "forum.kglw.net/t/king-gizzard-heardle/685/42",
-            "https://forum.kglw.net/t/685"
+    test "accepts topic links on any domain, with or without slug and post number" do
+      for {url, id} <- [
+            {"https://forum.kglw.net/t/king-gizzard-heardle/685", "forum.kglw.net/685"},
+            {"forum.kglw.net/t/king-gizzard-heardle/685/42", "forum.kglw.net/685"},
+            {"https://meta.discourse.org/t/123", "meta.discourse.org/123"},
+            {"https://Forum.Example.COM/t/topic/9", "forum.example.com/9"}
           ] do
-        assert Sources.parse_url(url) == {:ok, Discourse, "685"}
+        assert Sources.parse_url(url) == {:ok, Discourse, id}
       end
     end
 
-    test "reads only forum.kglw.net, never another Discourse host" do
-      assert {:error, _} = Sources.parse_url("https://meta.discourse.org/t/some-topic/123")
-      assert {:error, _} = Sources.parse_url("https://forum.kglw.net/latest")
+    test "refuses IP addresses, local names, other ports, user info and plain HTTP" do
+      for url <- [
+            "https://127.0.0.1/t/topic/1",
+            "https://[::1]/t/topic/1",
+            "https://169.254.169.254/t/topic/1",
+            "https://localhost/t/topic/1",
+            "https://intranet/t/topic/1",
+            "https://printer.local/t/topic/1",
+            "https://forum.example.com:8443/t/topic/1",
+            "https://user:pass@forum.example.com/t/topic/1",
+            "http://forum.example.com/t/topic/1",
+            "https://forum.kglw.net/latest"
+          ] do
+        assert {:error, _} = Sources.parse_url(url), url
+      end
     end
   end
 
@@ -87,13 +100,14 @@ defmodule ThreadMap.Sources.DiscourseTest do
         post(7, %{"reply_to_post_number" => 6})
       ]
 
-      %{thread: Discourse.normalize(@topic, posts)}
+      %{thread: Discourse.normalize("forum.kglw.net", @topic, posts)}
     end
 
     test "the opening post is the topic, not a comment", %{thread: thread} do
       refute Map.has_key?(thread.comments, "1")
       assert thread.title == "King Gizzard Heardle"
-      assert thread.platform == :kglw_forum
+      assert thread.platform == :discourse
+      assert thread.id == "forum.kglw.net/685"
     end
 
     test "replies follow reply_to_post_number; replies to the topic are top level", %{
@@ -149,7 +163,7 @@ defmodule ThreadMap.Sources.DiscourseTest do
         end
       end)
 
-      assert {:ok, thread} = Discourse.fetch("685")
+      assert {:ok, thread} = Discourse.fetch("forum.kglw.net/685")
       assert map_size(thread.comments) == 24
       assert_received {:asked_for, ids}
       assert ids == Enum.map(rest, &to_string(&1["id"]))
@@ -160,7 +174,8 @@ defmodule ThreadMap.Sources.DiscourseTest do
         Req.Test.json(conn, Map.put(@topic, "post_stream", %{"posts" => [], "stream" => []}))
       end)
 
-      assert {:ok, %{title: "King Gizzard Heardle", total_count: 5}} = Discourse.summary("685")
+      assert {:ok, %{title: "King Gizzard Heardle", total_count: 5}} =
+               Discourse.summary("forum.kglw.net/685")
     end
 
     test "a missing topic is :not_found" do
@@ -168,7 +183,51 @@ defmodule ThreadMap.Sources.DiscourseTest do
         conn |> Plug.Conn.put_resp_content_type("text/plain") |> Plug.Conn.send_resp(404, "nope")
       end)
 
-      assert Discourse.fetch("999999") == {:error, :not_found}
+      assert Discourse.fetch("forum.kglw.net/999999") == {:error, :not_found}
+    end
+
+    test "a host with any private address is refused before any request" do
+      Req.Test.stub(Discourse, fn _conn -> flunk("no request may be made") end)
+      assert Discourse.fetch("internal.example.com/1") == {:error, :not_public}
+      assert Discourse.fetch("nowhere.example.com/1") == {:error, :not_found}
+    end
+
+    test "a forum that requires signing in says so" do
+      Req.Test.stub(Discourse, fn conn ->
+        conn |> Plug.Conn.put_status(403) |> Req.Test.json(%{"error_type" => "not_logged_in"})
+      end)
+
+      assert Discourse.fetch("private.example.com/1") == {:error, :login_required}
+    end
+
+    test "a site that isn't Discourse, or redirects, is not read as one" do
+      Req.Test.stub(Discourse, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_content_type("text/html")
+        |> Plug.Conn.send_resp(200, "<html>hi</html>")
+      end)
+
+      assert Discourse.fetch("blog.example.com/1") == {:error, :not_discourse}
+
+      Req.Test.stub(Discourse, fn conn ->
+        conn
+        |> Plug.Conn.put_resp_header("location", "http://10.0.0.1/")
+        |> Plug.Conn.send_resp(302, "")
+      end)
+
+      assert Discourse.fetch("blog.example.com/1") == {:error, :not_discourse}
+    end
+
+    test "requests go to the checked address, naming the forum in the Host header" do
+      test_pid = self()
+
+      Req.Test.stub(Discourse, fn conn ->
+        send(test_pid, {:host_header, Plug.Conn.get_req_header(conn, "host")})
+        Req.Test.json(conn, Map.put(@topic, "post_stream", %{"posts" => [], "stream" => []}))
+      end)
+
+      assert {:ok, _} = Discourse.summary("forum.example.com/685")
+      assert_received {:host_header, ["forum.example.com"]}
     end
   end
 end

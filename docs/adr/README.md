@@ -33,5 +33,6 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0012](0012-fewer-jev-requests.md) | Fewer Jev requests: bundle what shares state, cache pair answers | Accepted |
 | [0013](0013-radial-tree-layout.md) | Radial tree layout instead of forces | Accepted |
 | [0014](0014-thread-sources.md) | One module per site behind a `Source` behaviour | Accepted |
-| [0015](0015-kglw-forum.md) | Reading forum.kglw.net, and no other Discourse forum | Accepted |
+| [0015](0015-kglw-forum.md) | Reading forum.kglw.net, and no other Discourse forum | Superseded by 0017 (host restriction; the rest stands) |
 | [0016](0016-bluesky.md) | Reading Bluesky threads from the public API | Accepted |
+| [0017](0017-any-discourse-forum.md) | Read any public Discourse forum, with the server's fetches guarded | Accepted |

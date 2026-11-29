@@ -8,7 +8,7 @@ defmodule ThreadMap.SourcesTest do
     for {source, id} <- [
           {HackerNews, "8863"},
           {Lobsters, "afxeri"},
-          {Discourse, "1133"},
+          {Discourse, "forum.kglw.net/1133"},
           {Bluesky, "bsky.app/3n2opitxdyc2j"},
           {Bluesky, "did:plc:z72i7hdynmk6r22z27h6tvur/3n2opitxdyc2j"}
         ] do

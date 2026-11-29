@@ -3,7 +3,8 @@ defmodule ThreadMap.Sources do
 
   alias ThreadMap.Sources.{Bluesky, Discourse, HackerNews, Lobsters}
 
-  @sources [HackerNews, Lobsters, Discourse, Bluesky]
+  # Discourse reads /t/ links on any domain, so it is asked last.
+  @sources [HackerNews, Lobsters, Bluesky, Discourse]
 
   @doc "Every supported source, in the order they are listed to readers."
   def all, do: @sources

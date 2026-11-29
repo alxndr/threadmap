@@ -50,5 +50,8 @@ config :thread_map, ThreadMap.Sources.Lobsters,
 config :thread_map, ThreadMap.Sources.Discourse,
   req_options: [plug: {Req.Test, ThreadMap.Sources.Discourse}, retry: false]
 
+# Forum hosts in tests resolve to one public documentation address, never DNS.
+config :thread_map, ThreadMap.Sources.PublicAddress, resolver: &ThreadMap.TestResolver.lookup/1
+
 config :thread_map, ThreadMap.Sources.Bluesky,
   req_options: [plug: {Req.Test, ThreadMap.Sources.Bluesky}, retry: false]

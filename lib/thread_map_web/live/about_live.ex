@@ -47,7 +47,10 @@ defmodule ThreadMapWeb.AboutLive do
             Nothing on the map is written by AI. Every label and key point is a sentence a
             commenter wrote, chosen by Jev, and every circle links back to the comments behind it.
           </p>
-          <p class="text-base-content/70">Supported sites: {@sites}.</p>
+          <p class="text-base-content/70">
+            Supported sites: {@sites}. Any Discourse forum works if it lets visitors read
+            its topics without signing in; some forums turn that off.
+          </p>
         </section>
 
         <section class="space-y-2">

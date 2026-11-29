@@ -1,6 +1,6 @@
 # 0015. Reading forum.kglw.net, and no other Discourse forum
 
-- Status: Accepted
+- Status: Superseded by 0017 (the one-host restriction; everything else stands)
 - Date: 2026-11-28
 
 ## Context

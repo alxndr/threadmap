@@ -282,7 +282,19 @@ defmodule ThreadMapWeb.ThreadLive do
   defp plural(1, singular, _plural), do: singular
   defp plural(_n, _singular, plural), do: plural
 
-  defp lookup_error(:not_found, source), do: "That #{source.name()} thread doesn't exist."
+  defp lookup_error(:not_found, _source), do: "That thread doesn't exist, or isn't public."
+
+  defp lookup_error(:login_required, _source),
+    do: "That forum only lets signed-in members read its topics, so ThreadMap can't map it."
+
+  defp lookup_error(:not_public, _source),
+    do: "ThreadMap only reads forums on the public internet."
+
+  defp lookup_error(:not_discourse, _source),
+    do:
+      "That site doesn't share its topics in a way ThreadMap can read: it may not run Discourse, or it may turn off public access to its data."
+
+  defp lookup_error(:too_large, _source), do: "That topic is too large for ThreadMap to load."
 
   defp lookup_error(:not_a_thread, _source),
     do: "That link is a comment, not a thread. Paste the thread's link instead."

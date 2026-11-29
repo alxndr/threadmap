@@ -1,7 +1,7 @@
 defmodule ThreadMap.Sources.Discourse do
   @moduledoc """
-  Fetches a topic from the King Gizzard community forum, forum.kglw.net, which
-  runs Discourse, and normalizes it to a `Thread` (ADR 0014).
+  Fetches a topic from any public Discourse forum and normalizes it to a
+  `Thread` (ADR 0014, ADR 0017).
 
   The topic's opening post plays the part of a story: it is the thread's
   subject, not a comment. Every later post is a comment. A post that says
@@ -11,54 +11,79 @@ defmodule ThreadMap.Sources.Discourse do
 
   `/t/<id>.json` gives the first 20 posts and the IDs of all of them; the rest
   come from `/t/<id>/posts.json` in batches of 100, two requests at a time.
-  Only this one forum is read, so a visitor's link never chooses which
-  server ThreadMap contacts.
+
+  The forum is whatever host a visitor's link names, so every fetch is
+  guarded: the host must be a plain domain name whose every address is
+  public (`ThreadMap.Sources.PublicAddress`); the connection goes to the
+  address that was checked, with the name used only for TLS and the `Host`
+  header; redirects are not followed; and a response larger than
+  #{div(20_000_000, 1_000_000)} MB is abandoned. A thread ID is `<host>/<topic id>`.
   """
 
   @behaviour ThreadMap.Source
 
-  alias ThreadMap.Sources.Html
+  alias ThreadMap.Sources.{Html, PublicAddress}
   alias ThreadMap.Types.{Comment, Thread}
 
-  @host "forum.kglw.net"
-  @base_url "https://" <> @host
   @batch_size 100
   @concurrency 2
+  @max_body_bytes 20_000_000
 
   @impl true
-  def platform, do: :kglw_forum
+  def platform, do: :discourse
 
   @impl true
-  def name, do: @host
+  def name, do: "Discourse forums"
 
   @impl true
-  def example_url, do: "#{@base_url}/t/king-gizzard-heardle/685"
+  def example_url, do: "https://forum.kglw.net/t/king-gizzard-heardle/685"
 
   @impl true
   def fetch_seconds(count), do: 1 + div(count, @batch_size * @concurrency)
 
   @impl true
-  def thread_url(id), do: "#{@base_url}/t/#{id}"
+  def thread_url(id) do
+    [host, topic_id] = String.split(id, "/", parts: 2)
+    "https://#{host}/t/#{topic_id}"
+  end
 
-  @doc "The topic ID in a topic link (`/t/<slug>/<id>`, `/t/<id>`, optionally ending in a post number)."
+  @doc """
+  `<host>/<topic id>` from a topic link (`/t/<slug>/<id>` or `/t/<id>`,
+  optionally ending in a post number) on a plain domain name over HTTPS.
+  IP addresses, `localhost`, other ports and user info are refused here,
+  before any lookup.
+  """
   @impl true
-  def parse_url(%URI{host: @host, path: path}) do
-    case Regex.run(~r{\A/t/(?:[^/]+/)?(\d+)(?:/\d+)?/?\z}, path || "") do
-      [_, id] -> {:ok, id}
-      nil -> :error
+  def parse_url(%URI{scheme: "https", host: host, port: port, userinfo: nil, path: path})
+      when port in [nil, 443] and is_binary(host) do
+    with true <- domain_name?(host),
+         [_, topic_id] <- Regex.run(~r{\A/t/(?:[^/]+/)?(\d+)(?:/\d+)?/?\z}, path || "") do
+      {:ok, "#{host}/#{topic_id}"}
+    else
+      _ -> :error
     end
   end
 
   def parse_url(_uri), do: :error
 
+  # At least two labels, the last one alphabetic: rules out IP literals,
+  # "localhost" and bare internal names.
+  defp domain_name?(host) do
+    Regex.match?(~r/\A([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/, host) and
+      host not in ["localhost"] and
+      not String.ends_with?(host, [".localhost", ".local", ".internal"])
+  end
+
   @impl true
   def summary(id, opts \\ []) do
-    with {:ok, topic} <- get_topic(req(opts), id) do
+    with {:ok, host, topic_id} <- split_id(id),
+         {:ok, req} <- req(host, opts),
+         {:ok, topic} <- get_topic(req, topic_id) do
       {:ok,
        %{
-         id: to_string(topic["id"]),
+         id: id,
          title: topic["title"],
-         url: topic_url(topic),
+         url: topic_url(host, topic),
          total_count: max((topic["posts_count"] || 1) - 1, 0)
        }}
     end
@@ -67,24 +92,48 @@ defmodule ThreadMap.Sources.Discourse do
   @impl true
   @spec fetch(String.t(), keyword()) :: {:ok, Thread.t()} | {:error, term()}
   def fetch(id, opts \\ []) do
-    req = req(opts)
-
-    with {:ok, topic} <- get_topic(req, id),
+    with {:ok, host, topic_id} <- split_id(id),
+         {:ok, req} <- req(host, opts),
+         {:ok, topic} <- get_topic(req, topic_id),
          {:ok, rest} <- get_remaining_posts(req, topic) do
-      {:ok, normalize(topic, get_in(topic, ["post_stream", "posts"]) ++ rest)}
+      {:ok, normalize(host, topic, get_in(topic, ["post_stream", "posts"]) ++ rest)}
     end
   end
 
-  defp get_topic(req, id) do
-    if Regex.match?(~r/\A\d+\z/, id) do
-      case Req.get(req, url: "/t/#{id}.json") do
-        {:ok, %{status: 200, body: %{"post_stream" => _} = topic}} -> {:ok, topic}
-        {:ok, %{status: status}} when status in [403, 404] -> {:error, :not_found}
-        {:ok, %{status: status}} -> {:error, {:http_status, status}}
-        {:error, exception} -> {:error, exception}
-      end
+  defp split_id(id) do
+    with [host, topic_id] <- String.split(id, "/", parts: 2),
+         true <- domain_name?(host) and Regex.match?(~r/\A\d+\z/, topic_id) do
+      {:ok, host, topic_id}
     else
-      {:error, :not_found}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp get_topic(req, topic_id) do
+    case get_json(req, "/t/#{topic_id}.json", []) do
+      {:ok, 200, %{"post_stream" => %{"posts" => _, "stream" => _}} = topic} ->
+        {:ok, topic}
+
+      {:ok, 200, _not_a_topic} ->
+        {:error, :not_discourse}
+
+      {:ok, status, %{"error_type" => "not_logged_in"}} when status in [403, 404] ->
+        {:error, :login_required}
+
+      {:ok, 403, _} ->
+        {:error, :login_required}
+
+      {:ok, 404, _} ->
+        {:error, :not_found}
+
+      {:ok, status, _} when status in 300..399 ->
+        {:error, :not_discourse}
+
+      {:ok, status, _} ->
+        {:error, {:http_status, status}}
+
+      {:error, _} = error ->
+        error
     end
   end
 
@@ -113,30 +162,70 @@ defmodule ThreadMap.Sources.Discourse do
   defp get_posts(req, topic_id, post_ids) do
     params = Enum.map(post_ids, &{"post_ids[]", &1})
 
-    case Req.get(req, url: "/t/#{topic_id}/posts.json", params: params) do
-      {:ok, %{status: 200, body: %{"post_stream" => %{"posts" => posts}}}} -> {:ok, posts}
-      {:ok, %{status: status}} -> {:error, {:http_status, status}}
-      {:error, exception} -> {:error, exception}
+    case get_json(req, "/t/#{topic_id}/posts.json", params) do
+      {:ok, 200, %{"post_stream" => %{"posts" => posts}}} when is_list(posts) -> {:ok, posts}
+      {:ok, 200, _} -> {:error, :not_discourse}
+      {:ok, status, _} -> {:error, {:http_status, status}}
+      {:error, _} = error -> error
     end
   end
 
-  defp req(opts) do
-    configured = Application.get_env(:thread_map, __MODULE__, [])
+  # Reads the body ourselves, stopping past @max_body_bytes, then decodes it:
+  # an unknown server must not be able to make ThreadMap buffer gigabytes.
+  defp get_json(req, url, params) do
+    collect = fn {:data, data}, {request, response} ->
+      size = byte_size(response.body) + byte_size(data)
 
-    Req.new(base_url: @base_url, receive_timeout: 15_000)
-    |> Req.merge(Keyword.get(configured, :req_options, []))
-    |> Req.merge(Keyword.get(opts, :req_options, []))
+      if size > @max_body_bytes,
+        do: {:halt, {request, %{response | body: :too_large}}},
+        else: {:cont, {request, %{response | body: response.body <> data}}}
+    end
+
+    case Req.get(req, url: url, params: params, into: collect, decode_body: false) do
+      {:ok, %{body: :too_large}} ->
+        {:error, :too_large}
+
+      {:ok, %{status: status, body: body}} ->
+        case JSON.decode(body) do
+          {:ok, decoded} -> {:ok, status, decoded}
+          {:error, _} -> {:ok, status, :not_json}
+        end
+
+      {:error, exception} ->
+        {:error, exception}
+    end
   end
 
-  defp topic_url(topic), do: "#{@base_url}/t/#{topic["slug"]}/#{topic["id"]}"
+  # Connects to the address PublicAddress checked, keeping the host name for
+  # certificate checks, SNI and the Host header.
+  defp req(host, opts) do
+    configured = Application.get_env(:thread_map, __MODULE__, [])
+
+    with {:ok, address} <- PublicAddress.resolve(host) do
+      {:ok,
+       Req.new(
+         base_url: "https://" <> PublicAddress.url_host(address),
+         headers: [{"host", host}],
+         connect_options: [hostname: host],
+         redirect: false,
+         receive_timeout: 15_000,
+         # each forum gets its own connection pool; let idle ones close
+         pool_max_idle_time: 60_000
+       )
+       |> Req.merge(Keyword.get(configured, :req_options, []))
+       |> Req.merge(Keyword.get(opts, :req_options, []))}
+    end
+  end
+
+  defp topic_url(host, topic), do: "https://#{host}/t/#{topic["slug"]}/#{topic["id"]}"
 
   @doc """
   Normalizes a topic's JSON and its posts into a `Thread`. Post 1 is the
   topic itself; a reply to a post that is not in the list (deleted, or
   hidden from visitors) becomes a reply to a deleted placeholder.
   """
-  @spec normalize(map(), [map()]) :: Thread.t()
-  def normalize(topic, posts) do
+  @spec normalize(String.t(), map(), [map()]) :: Thread.t()
+  def normalize(host, topic, posts) do
     posts =
       posts
       |> Enum.filter(&(&1["post_type"] in [nil, 1] and &1["post_number"] > 1))
@@ -153,7 +242,7 @@ defmodule ThreadMap.Sources.Discourse do
           do: parent
 
     entries =
-      Enum.map(missing_parents, &{&1, nil, placeholder(topic, &1)}) ++
+      Enum.map(missing_parents, &{&1, nil, placeholder(&1)}) ++
         Enum.map(posts, &{&1["post_number"], parent_number(&1), &1})
 
     # Posts only answer earlier posts, so in post-number order every parent
@@ -164,17 +253,17 @@ defmodule ThreadMap.Sources.Discourse do
       |> Enum.reduce({%{}, %{}}, fn {number, parent, post}, {comments, children} ->
         parent_id = if parent, do: Integer.to_string(parent)
         depth = if parent_id, do: comments[parent_id].depth + 1, else: 1
-        comment = to_comment(topic, post, number, parent_id, depth)
+        comment = to_comment(host, topic, post, number, parent_id, depth)
 
         {Map.put(comments, comment.id, comment),
          Map.update(children, parent_id || :root, [comment.id], &[comment.id | &1])}
       end)
 
     %Thread{
-      id: to_string(topic["id"]),
+      id: "#{host}/#{topic["id"]}",
       title: topic["title"],
-      url: topic_url(topic),
-      platform: :kglw_forum,
+      url: topic_url(host, topic),
+      platform: :discourse,
       fetched_at: DateTime.utc_now() |> DateTime.truncate(:second),
       comments: comments,
       children: Map.new(children, fn {key, ids} -> {key, Enum.reverse(ids)} end),
@@ -187,9 +276,9 @@ defmodule ThreadMap.Sources.Discourse do
 
   defp parent_number(_post), do: nil
 
-  defp placeholder(_topic, number), do: %{"post_number" => number, "deleted" => true}
+  defp placeholder(number), do: %{"post_number" => number, "deleted" => true}
 
-  defp to_comment(topic, post, number, parent_id, depth) do
+  defp to_comment(host, topic, post, number, parent_id, depth) do
     status =
       cond do
         post["deleted"] || post["deleted_at"] || post["user_deleted"] -> :deleted
@@ -207,7 +296,7 @@ defmodule ThreadMap.Sources.Discourse do
       created_at: parse_time(post["created_at"]),
       text: Enum.map_join(paragraphs, "\n\n", & &1.text),
       paragraphs: paragraphs,
-      permalink: "#{topic_url(topic)}/#{number}",
+      permalink: "#{topic_url(host, topic)}/#{number}",
       depth: depth,
       status: status
     }
