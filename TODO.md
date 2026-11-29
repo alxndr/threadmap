@@ -3,6 +3,19 @@
 ## features
 
 * [ ] log usage & spend-of-budget
+    * log lines (needed for every option below), one per event, with no IPs or visitor IDs:
+        * `run.start`: job id, platform, thread id, comments requested, token estimate, budget after reserving (used / reserved / limit)
+        * `run.finish`: job id, comments analyzed, actual tokens, seconds, outcome (ok / failed / crashed)
+        * `run.refused`: platform, thread id, comments requested, remaining budget, reset time
+        * `cache.open`: platform, thread id (a browser's saved copy was opened; costs nothing)
+        * a run's actual tokens = the change in the day's `used` counter from start to finish; exact because `Jobs` runs one at a time (except a run that crosses UTC midnight; flag it)
+        * this also checks the 6,000-tokens-per-comment estimate that decides how many runs the budget allows
+        * Phoenix already logs page requests (`GET /?url=…`) at info level
+    * where the lines go (decide):
+        1. logs only (today): `gigalixir logs` shows live lines; Gigalixir's docs don't say it keeps any, so assume nothing is kept
+        2. logs + a drain (suggested): `gigalixir drains:add syslog+tls://…` sends them to Papertrail / Better Stack / AppSignal (free tiers keep a few days, searchable); a third party then gets public thread links and token counts. Alexander creates the account and runs `drains:add`, since the endpoint URL works as a credential
+        3. an `/admin/usage` page: today's budget and the day's runs and refusals, held in memory, behind Basic Auth with the leftover `SITE_PASSWORD`; a deploy or restart clears it
+        4. a database (Gigalixir free Postgres): lasting history and daily totals; reverses ADR 0002 (nothing written to disk), so it needs a new ADR
 
 
 ## bugs
