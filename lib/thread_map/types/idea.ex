@@ -8,7 +8,7 @@ defmodule ThreadMap.Types.Idea do
     :claim,
     # a member's sentence chosen at cleanup to state the shared point (ADR 0007)
     :label,
-    # list of floats, from the Embedder (embedding of the claim)
+    # packed vector (ThreadMap.Vectors), from the Embedder (embedding of the claim)
     :embedding,
     :created_in_wave,
     comment_ids: MapSet.new()
@@ -18,7 +18,7 @@ defmodule ThreadMap.Types.Idea do
           id: pos_integer(),
           claim: String.t(),
           label: String.t() | nil,
-          embedding: [float()] | nil,
+          embedding: ThreadMap.Vectors.t() | nil,
           created_in_wave: non_neg_integer() | nil,
           comment_ids: MapSet.t(String.t())
         }

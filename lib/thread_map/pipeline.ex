@@ -30,7 +30,9 @@ defmodule ThreadMap.Pipeline do
   alias ThreadMap.Types.{Graph, Thread}
 
   # placeholder: comments matched at once; model gates cap the real calls
-  @default_concurrency 32
+  # Comments matched at once. Jev answers at most 16 calls at a time (its
+  # gate), so more tasks would only wait, each holding its comment's work.
+  @default_concurrency 16
   @embed_batch 128
 
   @type event ::
@@ -310,7 +312,8 @@ defmodule ThreadMap.Pipeline do
     |> Enum.sort()
     |> Enum.chunk_every(@embed_batch)
     |> Enum.reduce(embeddings, fn batch, embeddings ->
-      case Models.call(models, :embedder, & &1.embed(Enum.map(batch, fn {_, text} -> text end))) do
+      case Models.call(models, :embedder, & &1.embed(Enum.map(batch, fn {_, text} -> text end)))
+           |> ThreadMap.Vectors.pack_all() do
         {:ok, vectors} ->
           batch |> Enum.map(&elem(&1, 0)) |> Enum.zip(vectors) |> Enum.into(embeddings)
 

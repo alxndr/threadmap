@@ -11,8 +11,16 @@ defmodule ThreadMap.MatchingBundledTest do
 
   @models ThreadMap.Models.config()
 
-  @mentoring %Idea{id: 1, claim: "Remote work hurts mentoring", embedding: [1.0, 0.0]}
-  @docs %Idea{id: 2, claim: "Written docs fix mentoring", embedding: [0.9, 0.1]}
+  @mentoring %Idea{
+    id: 1,
+    claim: "Remote work hurts mentoring",
+    embedding: ThreadMap.Vectors.pack([1.0, 0.0])
+  }
+  @docs %Idea{
+    id: 2,
+    claim: "Written docs fix mentoring",
+    embedding: ThreadMap.Vectors.pack([0.9, 0.1])
+  }
 
   defp reply(own_text),
     do: %Comment{id: "c9", parent_id: "c1", depth: 2, own_text: own_text, text: own_text}

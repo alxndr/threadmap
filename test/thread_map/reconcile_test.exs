@@ -111,19 +111,19 @@ defmodule ThreadMap.ReconcileTest do
         %Idea{
           id: 1,
           claim: "remote hurts mentoring",
-          embedding: [1.0, 0.0],
+          embedding: ThreadMap.Vectors.pack([1.0, 0.0]),
           comment_ids: MapSet.new(["c1", "c2"])
         },
         %Idea{
           id: 2,
           claim: "offices cost too much",
-          embedding: [0.0, 1.0],
+          embedding: ThreadMap.Vectors.pack([0.0, 1.0]),
           comment_ids: MapSet.new(["c3"])
         },
         %Idea{
           id: 3,
           claim: "remote work harms mentoring",
-          embedding: [0.9, 0.1],
+          embedding: ThreadMap.Vectors.pack([0.9, 0.1]),
           comment_ids: MapSet.new(["c4"])
         }
       ]

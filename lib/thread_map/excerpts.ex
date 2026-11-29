@@ -41,7 +41,8 @@ defmodule ThreadMap.Excerpts do
 
     with [_ | _] <- candidates,
          {:ok, embeddings} <-
-           Models.call(models, :embedder, & &1.embed(Enum.map(candidates, fn c -> c.text end))),
+           Models.call(models, :embedder, & &1.embed(Enum.map(candidates, fn c -> c.text end)))
+           |> Vectors.pack_all(),
          shortlist = shortlist(candidates, embeddings),
          {:ok, ranked} <- judge(Idea.display_text(idea), shortlist, models) do
       picked =

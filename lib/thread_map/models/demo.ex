@@ -75,7 +75,10 @@ defmodule ThreadMap.Models.Demo do
 
   defp overlap(left, right) do
     # cosine over content words, stretched so near-duplicates clear 0.67
-    min(1.0, Vectors.cosine(bag_of_words(left), bag_of_words(right)) * 1.4)
+    min(
+      1.0,
+      Vectors.cosine(Vectors.pack(bag_of_words(left)), Vectors.pack(bag_of_words(right))) * 1.4
+    )
   end
 
   defp bag_of_words(text) do

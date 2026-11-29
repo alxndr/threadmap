@@ -179,7 +179,8 @@ defmodule ThreadMap.Matching do
   defp shortlist(_context, [], parent_ideas, _models), do: {:ok, parent_ideas, nil}
 
   defp shortlist(context, snapshot, parent_ideas, models) do
-    with {:ok, [embedding]} <- Models.call(models, :embedder, & &1.embed([context.own_text])) do
+    with {:ok, [embedding]} <-
+           Models.call(models, :embedder, & &1.embed([context.own_text])) |> Vectors.pack_all() do
       nearest = Vectors.nearest(embedding, snapshot, @shortlist_size, & &1.embedding, & &1.id)
       {:ok, Enum.uniq_by(nearest ++ parent_ideas, & &1.id), embedding}
     end

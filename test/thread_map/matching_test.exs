@@ -17,9 +17,21 @@ defmodule ThreadMap.MatchingTest do
     retry_delays: []
   }
 
-  @mentoring %Idea{id: 1, claim: "Remote work hurts mentoring", embedding: [1.0, 0.0, 0.0]}
-  @docs %Idea{id: 2, claim: "Written docs fix mentoring", embedding: [0.0, 1.0, 0.0]}
-  @cost %Idea{id: 3, claim: "Offices cost too much", embedding: [0.0, 0.0, 1.0]}
+  @mentoring %Idea{
+    id: 1,
+    claim: "Remote work hurts mentoring",
+    embedding: ThreadMap.Vectors.pack([1.0, 0.0, 0.0])
+  }
+  @docs %Idea{
+    id: 2,
+    claim: "Written docs fix mentoring",
+    embedding: ThreadMap.Vectors.pack([0.0, 1.0, 0.0])
+  }
+  @cost %Idea{
+    id: 3,
+    claim: "Offices cost too much",
+    embedding: ThreadMap.Vectors.pack([0.0, 0.0, 1.0])
+  }
 
   defp comment(id, parent_id, own_text \\ "Some substantive words here.") do
     %Comment{
@@ -121,7 +133,10 @@ defmodule ThreadMap.MatchingTest do
 
   test "the parent's ideas are scored even when the embedding ranks them last" do
     reply = comment("c2", "c1")
-    many = for n <- 10..19, do: %Idea{id: n, claim: "Idea #{n}", embedding: [1.0, 0.0, 0.0]}
+
+    many =
+      for n <- 10..19,
+          do: %Idea{id: n, claim: "Idea #{n}", embedding: ThreadMap.Vectors.pack([1.0, 0.0, 0.0])}
 
     expect(ThreadMap.MatcherMock, :classify_relation, fn _ -> {:ok, probabilities(:rebuts)} end)
     expect(ThreadMap.EmbedderMock, :embed, fn _ -> {:ok, [[1.0, 0.0, 0.0]]} end)

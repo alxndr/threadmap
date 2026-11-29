@@ -277,5 +277,6 @@ defmodule ThreadMap.Reconcile do
     (ordered ++ without) |> Enum.take(@label_texts) |> Enum.map(&texts[&1])
   end
 
-  defp embed(models, texts), do: Models.call(models, :embedder, & &1.embed(texts))
+  defp embed(models, texts),
+    do: models |> Models.call(:embedder, & &1.embed(texts)) |> Vectors.pack_all()
 end
