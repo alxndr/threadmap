@@ -102,11 +102,12 @@ jobs:
       - name: Set the app's server-side configuration
         env:
           TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
-          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          # Jev input tokens visitors may use per UTC day (ADR 0018): about $1.
+          DAILY_TOKEN_BUDGET: ${{ vars.THREADMAP_DAILY_TOKEN_BUDGET || '25000000' }}
         run: >
           gigalixir config:set -a "$APP"
           TYPESAFE_API_KEY="$TYPESAFE_API_KEY"
-          SITE_PASSWORD="$SITE_PASSWORD"
+          THREADMAP_DAILY_TOKEN_BUDGET="$DAILY_TOKEN_BUDGET"
           THREADMAP_MODELS=jev
           PHX_SERVER=true
           PHX_HOST="$PHX_HOST"

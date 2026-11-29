@@ -29,7 +29,7 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0008](0008-force-directed-layout.md) | Force-directed layout that fills the canvas | Superseded by 0013 (packing and stretching kept) |
 | [0009](0009-panel-data-in-the-browser.md) | The browser holds results; the server keeps nothing after a run | Accepted |
 | [0010](0010-deploy-to-gigalixir.md) | Deploy to Gigalixir's free tier from GitHub Actions, with the owner's Jev key | Accepted |
-| [0011](0011-password-gate.md) | One shared password gates the deployed site | Accepted |
+| [0011](0011-password-gate.md) | One shared password gates the deployed site | Superseded by 0019 |
 | [0012](0012-fewer-jev-requests.md) | Fewer Jev requests: bundle what shares state, cache pair answers | Accepted |
 | [0013](0013-radial-tree-layout.md) | Radial tree layout instead of forces | Accepted |
 | [0014](0014-thread-sources.md) | One module per site behind a `Source` behaviour | Accepted |
@@ -37,3 +37,4 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0016](0016-bluesky.md) | Reading Bluesky threads from the public API | Accepted |
 | [0017](0017-any-discourse-forum.md) | Read any public Discourse forum, with the server's fetches guarded | Accepted |
 | [0018](0018-daily-token-budget.md) | A daily Jev token budget, and at most 1,000 comments per run | Accepted |
+| [0019](0019-open-site.md) | Open the site: the daily budget replaces the password | Accepted |

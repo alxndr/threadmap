@@ -48,7 +48,9 @@
     * plan: weekly `schedule` + `workflow_dispatch` in `ci.yml`; on scheduled runs, redeploy only if the last Gigalixir release is 21+ days old, by pushing an empty commit to Gigalixir only (pushing the same commit again doesn't build)
     * caveat: GitHub turns off scheduled workflows after 60 days without commits (it emails first; re-enabling is one click)
 * [ ] move the PRD into this repo
-* [ ] explore more funding options and remove the password gate
+* [ ] explore more funding options
+* [x] remove the password gate: a daily Jev token budget (about $1) and a 1,000-comment cap per run instead (ADR 0018, ADR 0019)
+    * [ ] if one visitor uses up the day's budget: per-visitor daily limits (by IP, trusting only Gigalixir's forwarded header, IPv6 counted per network block)
 
 
 ## eye candy

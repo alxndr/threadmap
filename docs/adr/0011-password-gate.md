@@ -1,6 +1,6 @@
 # 0011. One shared password gates the deployed site
 
-- Status: Accepted
+- Status: Superseded by 0019
 - Date: 2026-11-27
 
 ## Context
