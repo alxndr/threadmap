@@ -270,7 +270,10 @@ defmodule ThreadMap.Models.Jev do
       |> Req.merge(Keyword.get(config, :req_options, []))
 
     case Req.post(request, url: "/v1/systemone") do
-      {:ok, %Req.Response{status: 200, body: %{"answers" => answers}}} when is_map(answers) ->
+      {:ok, %Req.Response{status: 200, body: %{"answers" => answers} = body}}
+      when is_map(answers) ->
+        # Jev bills input tokens; the daily budget counts them (ADR 0018).
+        ThreadMap.Budget.record(get_in(body, ["usage", "input_tokens"]))
         {:ok, answers}
 
       {:ok, %Req.Response{status: 200}} ->

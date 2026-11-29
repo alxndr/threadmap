@@ -107,6 +107,56 @@ defmodule ThreadMapWeb.ThreadLiveTest do
     end
   end
 
+  defp stub_hn(story) do
+    Req.Test.stub(HackerNews, fn conn ->
+      [_, id] = Regex.run(~r{/item/(\d+)\.json}, conn.request_path)
+      item = if id == "100", do: story, else: Map.get(@items, String.to_integer(id))
+      Req.Test.json(conn, item)
+    end)
+  end
+
+  describe "the daily budget" do
+    setup do
+      previous = Application.get_env(:thread_map, :daily_token_budget)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:thread_map, :daily_token_budget, previous),
+          else: Application.delete_env(:thread_map, :daily_token_budget)
+      end)
+    end
+
+    test "Confirm offers at most 1,000 comments", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      allow(view)
+      stub_hn(Map.put(@story, "descendants", 5_000))
+
+      view
+      |> form("#url-form", thread: %{url: "https://news.ycombinator.com/item?id=100"})
+      |> render_submit()
+
+      render_hook(view, "cache_result", %{"found" => false})
+      render_async(view)
+      assert has_element?(view, "#confirm-form input[name=budget][max='1000']")
+    end
+
+    test "when today's budget is spent, Confirm says when it resets instead of offering Start",
+         %{conn: conn} do
+      Application.put_env(:thread_map, :daily_token_budget, 0)
+      {:ok, view, _html} = live(conn, ~p"/")
+      allow(view)
+
+      view
+      |> form("#url-form", thread: %{url: "https://news.ycombinator.com/item?id=100"})
+      |> render_submit()
+
+      render_hook(view, "cache_result", %{"found" => false})
+      render_async(view)
+      assert has_element?(view, "#budget-exhausted")
+      refute has_element?(view, "#confirm-form")
+    end
+  end
+
   test "rejects an unsupported URL with a reason", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 

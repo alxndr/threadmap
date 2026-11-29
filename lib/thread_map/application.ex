@@ -18,6 +18,7 @@ defmodule ThreadMap.Application do
           {Supervisor, :start_link, [ThreadMap.Models.gate_children(), [strategy: :one_for_one]]},
         type: :supervisor
       },
+      ThreadMap.Budget,
       {Task.Supervisor, name: ThreadMap.JobSupervisor},
       ThreadMap.Jobs,
       # Start to serve requests, typically the last entry

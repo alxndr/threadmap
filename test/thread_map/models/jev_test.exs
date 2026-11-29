@@ -143,6 +143,18 @@ defmodule ThreadMap.Models.JevTest do
     refute Map.has_key?(state, "reply_authors_earlier_comment")
   end
 
+  test "every answered request adds its input tokens to the daily budget" do
+    stub(fn _ ->
+      %{"relation" => %{"type" => "choice", "probabilities" => %{"rebuts" => 1.0}}}
+    end)
+
+    # The stub reports 1 input token; other tests may record too, so compare
+    # before and after within this process's own call.
+    before = ThreadMap.Budget.status().used
+    assert {:ok, _} = Jev.classify_relation(@context)
+    assert ThreadMap.Budget.status().used >= before + 1
+  end
+
   test "same_idea never sees the earlier comment" do
     test_pid = self()
 

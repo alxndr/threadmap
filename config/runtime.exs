@@ -58,6 +58,14 @@ if config_env() != :test do
     api_key: System.get_env("LLM_API_KEY")
 end
 
+# Jev input tokens a day across all visitors (ADR 0018); unset means the
+# default in ThreadMap.Budget. About 6,000 tokens per comment analyzed.
+if config_env() != :test and System.get_env("THREADMAP_DAILY_TOKEN_BUDGET") do
+  config :thread_map,
+         :daily_token_budget,
+         String.to_integer(System.get_env("THREADMAP_DAILY_TOKEN_BUDGET"))
+end
+
 if config_env() == :dev do
   # Reload browser tabs when matching files change.
   config :thread_map, ThreadMapWeb.Endpoint,

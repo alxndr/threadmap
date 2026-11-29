@@ -12,8 +12,10 @@ defmodule ThreadMapWeb.ThreadLive do
   alias ThreadMap.Jobs
   alias ThreadMap.Sources
 
-  # PRD F1/F3: threads up to 10,000 comments are analyzed whole by default
-  @max_budget 10_000
+  # At most this many comments per run, so one run's Jev cost stays small
+  # (about $0.25 at ADR 0018's measured rate); larger threads are filled
+  # breadth-first up to it.
+  @max_budget 1_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -26,6 +28,8 @@ defmodule ThreadMapWeb.ThreadLive do
        source: nil,
        story_id: nil,
        summary: nil,
+       capacity: 0,
+       budget_resets_at: nil,
        budget: nil,
        job_id: nil,
        progress: [],
@@ -98,29 +102,33 @@ defmodule ThreadMapWeb.ThreadLive do
 
   def handle_event("start", %{"budget" => budget}, socket) do
     total = socket.assigns.summary.total_count
-    budget = budget |> parse_budget(total) |> min(@max_budget)
+    budget = budget |> parse_budget(total) |> min(capacity())
     job_id = Jobs.new_id()
     Phoenix.PubSub.subscribe(ThreadMap.PubSub, Jobs.topic(job_id))
 
     # Bound first, so the closure holds only the module, not the socket.
     source = socket.assigns.source
 
-    {:ok, ^job_id, position} =
-      Jobs.submit(socket.assigns.story_id,
-        budget: budget,
-        job_id: job_id,
-        fetch: &source.fetch(&1, [])
-      )
+    case Jobs.submit(socket.assigns.story_id,
+           budget: budget,
+           job_id: job_id,
+           fetch: &source.fetch(&1, [])
+         ) do
+      {:ok, ^job_id, position} ->
+        {:noreply,
+         assign(socket,
+           stage: :running,
+           job_id: job_id,
+           budget: budget,
+           queue_position: if(position > 0, do: position),
+           progress: [],
+           payload: nil
+         )}
 
-    {:noreply,
-     assign(socket,
-       stage: :running,
-       job_id: job_id,
-       budget: budget,
-       queue_position: if(position > 0, do: position),
-       progress: [],
-       payload: nil
-     )}
+      {:error, {:exhausted, resets_at}} ->
+        Phoenix.PubSub.unsubscribe(ThreadMap.PubSub, Jobs.topic(job_id))
+        {:noreply, assign(socket, capacity: capacity(), budget_resets_at: resets_at)}
+    end
   end
 
   def handle_event("start_over", _params, socket),
@@ -159,7 +167,9 @@ defmodule ThreadMapWeb.ThreadLive do
      assign(socket,
        stage: :confirm,
        summary: summary,
-       budget: min(summary.total_count, @max_budget),
+       capacity: capacity(),
+       budget_resets_at: ThreadMap.Budget.resets_at(),
+       budget: min(summary.total_count, capacity()),
        page_title: summary.title
      )}
   end
@@ -282,6 +292,13 @@ defmodule ThreadMapWeb.ThreadLive do
   defp plural(1, singular, _plural), do: singular
   defp plural(_n, _singular, plural), do: plural
 
+  # Comments one run may analyze now: the per-run cap, or what is left of
+  # today's budget if that is less (ADR 0018).
+  defp capacity, do: min(@max_budget, ThreadMap.Budget.affordable_comments())
+
+  defp hours_until(time),
+    do: max(1, div(DateTime.diff(time, DateTime.utc_now(), :minute) + 59, 60))
+
   defp lookup_error(:not_found, _source), do: "That thread doesn't exist, or isn't public."
 
   defp lookup_error(:login_required, _source),
@@ -351,21 +368,32 @@ defmodule ThreadMapWeb.ThreadLive do
           <strong>{@summary.total_count}</strong> comments.
           Fetching takes about {@source.fetch_seconds(@summary.total_count)} s; grouping time depends on how fast the model servers are.
         </p>
-        <form id="confirm-form" phx-submit="start" class="flex items-end gap-3">
+        <p :if={@capacity == 0} id="budget-exhausted" class="text-warning">
+          Today's analysis capacity is used up. It resets in about {hours_until(@budget_resets_at)} {plural(
+            hours_until(@budget_resets_at),
+            "hour",
+            "hours"
+          )}, at midnight UTC.
+          Maps you have already made still open.
+        </p>
+        <form :if={@capacity > 0} id="confirm-form" phx-submit="start" class="flex items-end gap-3">
           <label class="space-y-1">
-            <span class="block text-sm text-base-content/70">Comments to analyze (fewer is faster; filled breadth-first)</span>
+            <span class="block text-sm text-base-content/70">
+              Comments to analyze (up to {min(@summary.total_count, @capacity)}; fewer is faster; filled breadth-first)
+            </span>
             <input
               type="number"
               name="budget"
               value={@budget}
               min="1"
-              max={min(@summary.total_count, 10_000)}
+              max={min(@summary.total_count, @capacity)}
               class="input w-40"
             />
           </label>
           <.button class="btn btn-primary">Start</.button>
           <button type="button" phx-click="start_over" class="btn btn-ghost">Back</button>
         </form>
+        <button :if={@capacity == 0} type="button" phx-click="start_over" class="btn btn-ghost">Back</button>
       </section>
 
       <section :if={@stage in [:running, :done, :failed, :cached]} class="space-y-3">
@@ -380,7 +408,7 @@ defmodule ThreadMapWeb.ThreadLive do
               }>, {@payload["thread"]["omitted"]} left out by the comment limit</span><span :if={
                 @payload["thread"]["failed"] > 0
               }>, {@payload["thread"]["failed"]} skipped after model errors</span>.
-              <a href={@payload["thread"]["url"]} target="_blank" rel="noopener" class="link">Open on Hacker News</a>
+              <a href={@payload["thread"]["url"]} target="_blank" rel="noopener" class="link">Open the original thread</a>
             </p>
           </div>
           <div class="flex gap-2">

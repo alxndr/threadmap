@@ -30,6 +30,7 @@ TYPESAFE_API_KEY=... THREADMAP_MODELS=jev mix phx.server
 | --- | --- | --- |
 | `TYPESAFE_API_KEY` | none | Jev: matching, and choosing claims, labels and key points (ADR 0007) |
 | `JEV_MODEL` | `jev-1.14.0` | pinned because the match threshold is tuned against it |
+| `THREADMAP_DAILY_TOKEN_BUDGET` | `25000000` (about $1 a day) | Jev input tokens all visitors may use per UTC day; a run reserves about 6,000 per comment and is refused if that doesn't fit (ADR 0018) |
 | `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` | `http://localhost:8081`, `local` | OpenAI-compatible embeddings server, used only to shortlist candidates |
 | `LLM_API_KEY` | none | optional bearer token for the embeddings server |
 

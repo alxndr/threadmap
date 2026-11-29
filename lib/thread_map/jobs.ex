@@ -14,6 +14,10 @@ defmodule ThreadMap.Jobs do
     * `{:cleanup_done, payload}`
     * `{:failed, reason}`
 
+  Each job reserves its estimated Jev tokens from the daily budget when it
+  is submitted, and releases them when it ends (`ThreadMap.Budget`, ADR 0018);
+  a job the budget cannot cover is refused.
+
   Nothing is kept after a run: the final payload carries everything the
   browser's popups need, and the browser stores it (ADR 0009). Nothing is
   written to disk (ADR 0002).
@@ -25,8 +29,9 @@ defmodule ThreadMap.Jobs do
 
   alias ThreadMap.{Pipeline, Tree}
 
-  # PRD F1: threads up to 10,000 comments
-  @default_budget 10_000
+  # Comments analyzed when no budget is given: the same per-run cap the
+  # page applies (ADR 0018).
+  @default_budget 1_000
 
   def start_link(opts),
     do: GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -42,7 +47,9 @@ defmodule ThreadMap.Jobs do
     * `:job_id` - an ID from `new_id/0`; subscribe to its topic before
       submitting so no event is missed
 
-  Returns `{:ok, job_id, position}`, where position counts jobs ahead.
+  Returns `{:ok, job_id, position}`, where position counts jobs ahead, or
+  `{:error, {:exhausted, resets_at}}` when today's budget cannot cover the
+  job's estimate.
   """
   def submit(story_id, opts \\ [], server \\ __MODULE__) do
     GenServer.call(server, {:submit, story_id, opts, self()})
@@ -60,22 +67,32 @@ defmodule ThreadMap.Jobs do
       submitter: submitter
     }
 
-    state = %{state | queue: :queue.in(job, state.queue)}
-    position = :queue.len(state.queue) - 1 + if(state.running, do: 1, else: 0)
-    send(self(), :advance)
-    {:reply, {:ok, job.id, position}, state}
+    estimate = ThreadMap.Budget.estimate(Keyword.get(opts, :budget, @default_budget))
+
+    case ThreadMap.Budget.reserve(job.id, estimate) do
+      :ok ->
+        state = %{state | queue: :queue.in(job, state.queue)}
+        position = :queue.len(state.queue) - 1 + if(state.running, do: 1, else: 0)
+        send(self(), :advance)
+        {:reply, {:ok, job.id, position}, state}
+
+      {:error, _} = refused ->
+        {:reply, refused, state}
+    end
   end
 
   @impl true
   def handle_info(:advance, state), do: {:noreply, advance(state)}
 
-  def handle_info({ref, _result}, %{running: %{ref: ref}} = state) do
+  def handle_info({ref, _result}, %{running: %{ref: ref, id: id}} = state) do
     Process.demonitor(ref, [:flush])
+    ThreadMap.Budget.release(id)
     {:noreply, advance(%{state | running: nil})}
   end
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{running: %{ref: ref, id: id}} = state) do
     Logger.error("analysis job crashed", job_id: id, reason: inspect(reason))
+    ThreadMap.Budget.release(id)
     broadcast(id, {:failed, :crashed})
     {:noreply, advance(%{state | running: nil})}
   end

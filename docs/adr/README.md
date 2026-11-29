@@ -36,3 +36,4 @@ Statuses: `Proposed`, `Accepted`, `Superseded by NNNN`, `Deprecated`.
 | [0015](0015-kglw-forum.md) | Reading forum.kglw.net, and no other Discourse forum | Superseded by 0017 (host restriction; the rest stands) |
 | [0016](0016-bluesky.md) | Reading Bluesky threads from the public API | Accepted |
 | [0017](0017-any-discourse-forum.md) | Read any public Discourse forum, with the server's fetches guarded | Accepted |
+| [0018](0018-daily-token-budget.md) | A daily Jev token budget, and at most 1,000 comments per run | Accepted |
