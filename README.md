@@ -52,6 +52,8 @@ Then open http://localhost:4000 and paste a thread link from Hacker News, Lobste
    - the variable `GIGALIXIR_APP_NAME`, and optionally `PHX_HOST` for a custom domain (defaults to `<app>.gigalixirapp.com`)
 3. Push to `main`. The deploy job copies the TypeSafe key and the daily token budget into the app's server-side config and pushes the code. The budget is the repository variable `THREADMAP_DAILY_TOKEN_BUDGET` if set, otherwise 25,000,000 tokens (about $1 a day; ADR 0018).
 
+To watch usage and spending, stream the app's logs and keep the usage lines: `gigalixir logs -a <app> | grep usage`. Each run logs a `run.start` line and a `run.finish` line, the second with the comments analyzed and the Jev tokens used. A run refused by the budget logs `run.refused`, and opening a browser's saved copy logs `cache.open` (`ThreadMap.Usage`). The stream shows only new lines; nothing earlier is kept.
+
 To rehearse a production build locally: `MIX_ENV=prod mix assets.deploy && MIX_ENV=prod mix release`.
 
 ## Tests

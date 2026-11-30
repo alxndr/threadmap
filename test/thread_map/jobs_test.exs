@@ -2,7 +2,9 @@ defmodule ThreadMap.JobsTest do
   # Uses the application's single Jobs queue.
   use ExUnit.Case, async: false
 
-  alias ThreadMap.{Factory, Jobs}
+  import ExUnit.CaptureLog
+
+  alias ThreadMap.{Budget, Factory, Jobs}
   alias ThreadMap.Fakes.Scripted
 
   setup do
@@ -74,5 +76,62 @@ defmodule ThreadMap.JobsTest do
   test "a failed fetch broadcasts the reason", %{thread: thread} do
     {_job_id, _} = submit(thread, fetch: fn _ -> {:error, :not_found} end)
     assert_receive {:failed, :not_found}
+  end
+
+  describe "usage log" do
+    setup do
+      # Test logs show warnings only; usage lines are info.
+      Logger.put_module_level(ThreadMap.Usage, :info)
+      on_exit(fn -> Logger.delete_module_level(ThreadMap.Usage) end)
+
+      previous = Application.get_env(:thread_map, :daily_token_budget)
+
+      on_exit(fn ->
+        if previous,
+          do: Application.put_env(:thread_map, :daily_token_budget, previous),
+          else: Application.delete_env(:thread_map, :daily_token_budget)
+      end)
+    end
+
+    # Runs a job whose fetch spends `tokens`, and waits until Jobs has handled its end.
+    defp run_logged(thread, tokens) do
+      test_pid = self()
+
+      fetch = fn _ ->
+        send(test_pid, {:task, self()})
+        Budget.record(tokens)
+        {:ok, thread}
+      end
+
+      capture_log([level: :info], fn ->
+        {_job_id, _} = submit(thread, fetch: fetch, platform: :hacker_news)
+        assert_receive {:task, task_pid}
+        ref = Process.monitor(task_pid)
+        assert_receive {:DOWN, ^ref, :process, ^task_pid, _}, 2_000
+        _ = :sys.get_state(Jobs)
+      end)
+    end
+
+    test "a run logs its start, then its comments and the tokens it used", %{thread: thread} do
+      log = run_logged(thread, 4_500)
+
+      assert log =~ ~r/usage run\.start job=\S+ platform=hacker_news thread=t1 requested=1000 /
+
+      assert log =~
+               ~r/usage run\.finish job=\S+ outcome=ok comments=3 tokens=4500 tokens_per_comment=1500 /
+    end
+
+    test "a refused run logs what it asked for and when the budget resets", %{thread: thread} do
+      Application.put_env(:thread_map, :daily_token_budget, 0)
+
+      log =
+        capture_log([level: :info], fn ->
+          assert {:error, {:exhausted, _}} =
+                   Jobs.submit("t1", fetch: fn _ -> {:ok, thread} end, platform: :lobsters)
+        end)
+
+      assert log =~
+               ~r/usage run\.refused platform=lobsters thread=t1 requested=1000 estimate=6000000 remaining=0 resets_at=\S+Z/
+    end
   end
 end

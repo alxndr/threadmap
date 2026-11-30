@@ -3,7 +3,7 @@
 ## features
 
 * [ ] log usage & spend-of-budget
-    * log lines (needed for every option below), one per event, with no IPs or visitor IDs:
+    * [x] log lines (needed for every option below), one per event, with no IPs or visitor IDs (`ThreadMap.Usage`; watch with `gigalixir logs -a <app> | grep usage`):
         * `run.start`: job id, platform, thread id, comments requested, token estimate, budget after reserving (used / reserved / limit)
         * `run.finish`: job id, comments analyzed, actual tokens, seconds, outcome (ok / failed / crashed)
         * `run.refused`: platform, thread id, comments requested, remaining budget, reset time

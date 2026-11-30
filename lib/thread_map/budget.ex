@@ -52,6 +52,16 @@ defmodule ThreadMap.Budget do
 
   def record(_tokens), do: :ok
 
+  @doc "Tokens used so far today (UTC). Reads the counter directly; safe from any process."
+  def used_today do
+    case :ets.lookup(@table, {:used, Date.utc_today()}) do
+      [{_, tokens}] -> tokens
+      [] -> 0
+    end
+  rescue
+    ArgumentError -> 0
+  end
+
   @doc "Sets aside `tokens` for `job_id`, or refuses with when the budget resets."
   @spec reserve(String.t(), non_neg_integer(), GenServer.server()) ::
           :ok | {:error, {:exhausted, DateTime.t()}}

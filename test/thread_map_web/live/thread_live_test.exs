@@ -232,7 +232,15 @@ defmodule ThreadMapWeb.ThreadLiveTest do
       "failed" => 0
     }
 
-    html = render_hook(view, "cache_result", %{"found" => true, "thread" => thread})
+    Logger.put_module_level(ThreadMap.Usage, :info)
+    on_exit(fn -> Logger.delete_module_level(ThreadMap.Usage) end)
+
+    {html, log} =
+      ExUnit.CaptureLog.with_log([level: :info], fn ->
+        render_hook(view, "cache_result", %{"found" => true, "thread" => thread})
+      end)
+
+    assert log =~ "usage cache.open platform=hacker_news thread=100"
     assert html =~ "Cached thread"
     assert html =~ "Refresh"
     refute has_element?(view, "#confirm-form")

@@ -94,6 +94,11 @@ defmodule ThreadMapWeb.ThreadLive do
   def handle_event("cache_result", %{"found" => false}, socket), do: {:noreply, validate(socket)}
 
   def handle_event("cache_result", %{"found" => true, "thread" => thread}, socket) do
+    ThreadMap.Usage.log("cache.open",
+      platform: socket.assigns.source.platform(),
+      thread: socket.assigns.story_id
+    )
+
     {:noreply,
      assign(socket, stage: :cached, payload: thread_header(thread), page_title: thread["title"])}
   end
@@ -112,6 +117,7 @@ defmodule ThreadMapWeb.ThreadLive do
     case Jobs.submit(socket.assigns.story_id,
            budget: budget,
            job_id: job_id,
+           platform: source.platform(),
            fetch: &source.fetch(&1, [])
          ) do
       {:ok, ^job_id, position} ->
