@@ -10,6 +10,8 @@ interface Handlers {
 }
 
 let current: { root: HTMLElement; onKey: (event: KeyboardEvent) => void } | null = null;
+// Class that stops the page scrolling behind an open popup (see showPopup).
+const SCROLL_LOCK = "overflow-hidden";
 // Connections listed before "Show all"; the busiest come first (panels.ts).
 const SHOWN_CONNECTIONS = 5;
 let titleCounter = 0;
@@ -17,6 +19,7 @@ let titleCounter = 0;
 export function closePopup() {
   if (!current) return;
   document.removeEventListener("keydown", current.onKey);
+  document.documentElement.classList.remove(SCROLL_LOCK);
   current.root.remove();
   current = null;
 }
@@ -25,7 +28,11 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
   closePopup();
 
   const titleId = `popup-title-${++titleCounter}`;
-  const root = el("div", "fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6");
+  // Sized to the visible viewport (dvh), not 100vh: on phones vh is the height
+  // with the browser's toolbars hidden, so a vh-sized sheet runs under the
+  // address bar while the toolbars show, taking the close button with it.
+  // (A vh fallback class would win: Tailwind emits vh rules after dvh ones.)
+  const root = el("div", "fixed inset-x-0 top-0 z-50 flex h-dvh items-end justify-center sm:items-center sm:p-6");
   const backdrop = el("div", "absolute inset-0 bg-black/50");
   backdrop.dataset.backdrop = "";
   backdrop.setAttribute("aria-hidden", "true");
@@ -33,15 +40,16 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
 
   const dialog = el(
     "div",
-    "relative w-full max-h-[85vh] overflow-y-auto overscroll-contain rounded-t-box bg-base-100 px-5 pb-5 shadow-xl sm:max-w-xl sm:rounded-box",
+    "relative flex w-full max-h-[85dvh] flex-col rounded-t-box bg-base-100 shadow-xl sm:max-w-xl sm:rounded-box",
   );
   dialog.setAttribute("role", "dialog");
   dialog.setAttribute("aria-modal", "true");
   dialog.setAttribute("aria-labelledby", titleId);
 
-  // A bar that stays at the top while the sheet scrolls, so closing is always
-  // one tap away on a phone; the handle marks it as a sheet.
-  const bar = el("div", "sticky top-0 z-10 -mx-5 mb-1 flex h-11 items-center justify-center bg-base-100 px-3");
+  // The bar sits outside the scrolling body, so it stays at the top of the
+  // sheet and closing is always one tap away on a phone; the handle marks it
+  // as a sheet.
+  const bar = el("div", "relative flex h-11 shrink-0 items-center justify-center px-3");
   bar.append(el("span", "h-1 w-10 rounded-full bg-base-content/20 sm:invisible"));
   const close = el("button", "btn btn-sm btn-circle btn-ghost absolute right-2 top-1.5", "✕");
   close.setAttribute("type", "button");
@@ -49,7 +57,7 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
   close.addEventListener("click", closePopup);
   bar.append(close);
 
-  const body = el("div", "space-y-4 text-sm");
+  const body = el("div", "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-5 pt-1 text-sm");
   if (panel.kind === "idea") renderIdea(body, panel, titleId, handlers);
   else if (panel.kind === "edge") renderEdge(body, panel, titleId);
   else renderFolded(body, panel, titleId, handlers);
@@ -57,6 +65,9 @@ export function showPopup(host: HTMLElement, panel: Panel, handlers: Handlers) {
   dialog.append(bar, body);
   root.append(backdrop, dialog);
   host.appendChild(root);
+  // Dragging on the sheet must scroll the sheet, never the page under it:
+  // a page scroll moves the browser's toolbars and the sheet with them.
+  document.documentElement.classList.add(SCROLL_LOCK);
 
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") closePopup();

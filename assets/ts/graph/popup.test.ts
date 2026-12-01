@@ -89,10 +89,24 @@ describe("popup", () => {
     expect(document.querySelector("[data-show-all]")).toBeNull();
   });
 
-  it("keeps the close button in a bar that stays at the top while scrolling", () => {
+  it("keeps the close button in a bar outside the part that scrolls", () => {
     showPopup(host(), idea, { onOpenIdea: () => {} });
     const close = document.querySelector("button[aria-label=Close]")!;
-    expect(close.parentElement!.className).toContain("sticky");
+    const scroller = document.querySelector("[role=dialog] .overflow-y-auto")!;
+    expect(scroller.contains(close)).toBe(false);
+    expect(scroller.textContent).toContain("Key points");
+  });
+
+  it("sizes the sheet to the visible viewport, not the toolbar-less one", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    expect(document.querySelector("[role=dialog]")!.className).toContain("max-h-[85dvh]");
+  });
+
+  it("stops the page scrolling while open, and lets it scroll again once closed", () => {
+    showPopup(host(), idea, { onOpenIdea: () => {} });
+    expect(document.documentElement.classList.contains("overflow-hidden")).toBe(true);
+    closePopup();
+    expect(document.documentElement.classList.contains("overflow-hidden")).toBe(false);
   });
 
   it("a connection's idea opens its own popup", () => {
